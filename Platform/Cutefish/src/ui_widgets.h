@@ -1,0 +1,406 @@
+// SPDX-License-Identifier: Apache-2.0
+// Native Cutefish OS port of UTM - Shared CutefishToolkit Styled Widgets & Icons
+
+#pragma once
+
+#include "vm_instance.h"
+
+#include "ui/icon.h"
+#include "ui/image.h"
+#include "ui/label.h"
+#include "ui/layout.h"
+#include "ui/painter.h"
+#include "ui/theme.h"
+#include "ui/view.h"
+
+#include <algorithm>
+#include <cstdio>
+#include <functional>
+#include <string>
+
+namespace utm::ui_ext {
+
+inline void registerUtmGlyphs()
+{
+    static bool registered = false;
+    if (registered)
+        return;
+    registered = true;
+
+    using cutefish::ui::Icon;
+    Icon::registerGlyph("utm-play",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path d="M4.5 2.8C4.5 2.2 5.15 1.85 5.68 2.18L13.2 6.88C13.7 7.2 13.7 7.92 13.2 8.24L5.68 12.94C5.15 13.27 4.5 12.92 4.5 12.32V2.8Z" fill="#000"/></svg>)");
+    Icon::registerGlyph("utm-pause",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><rect x="3.5" y="2.5" width="3.2" height="11" rx="1" fill="#000"/><rect x="9.3" y="2.5" width="3.2" height="11" rx="1" fill="#000"/></svg>)");
+    Icon::registerGlyph("utm-stop",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><rect x="3" y="3" width="10" height="10" rx="2" fill="#000"/></svg>)");
+    Icon::registerGlyph("utm-restart",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path d="M8 2.5A5.5 5.5 0 1 1 2.8 6.2H4.4A4 4 0 1 0 8 4V6L5 3.25L8 0.5V2.5Z" fill="#000"/></svg>)");
+    Icon::registerGlyph("utm-settings",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path d="M6.8 1.5H9.2L9.6 3.3C10.1 3.5 10.5 3.7 10.9 4.1L12.7 3.5L13.9 5.6L12.5 6.9C12.6 7.3 12.6 7.6 12.6 8C12.6 8.4 12.6 8.7 12.5 9.1L13.9 10.4L12.7 12.5L10.9 11.9C10.5 12.3 10.1 12.5 9.6 12.7L9.2 14.5H6.8L6.4 12.7C5.9 12.5 5.5 12.3 5.1 11.9L3.3 12.5L2.1 10.4L3.5 9.1C3.4 8.7 3.4 8.4 3.4 8C3.4 7.6 3.4 7.3 3.5 6.9L2.1 5.6L3.3 3.5L5.1 4.1C5.5 3.7 5.9 3.5 6.4 3.3L6.8 1.5ZM8 5.8A2.2 2.2 0 1 0 8 10.2A2.2 2.2 0 0 0 8 5.8Z" fill="#000"/></svg>)");
+    Icon::registerGlyph("utm-display",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path d="M2.5 2.5H13.5A1.5 1.5 0 0 1 15 4V10.5A1.5 1.5 0 0 1 13.5 12H9.2V13.5H11V14.8H5V13.5H6.8V12H2.5A1.5 1.5 0 0 1 1 10.5V4A1.5 1.5 0 0 1 2.5 2.5ZM2.5 4V10.5H13.5V4H2.5Z" fill="#000"/></svg>)");
+    Icon::registerGlyph("utm-disc",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path d="M8 1.5A6.5 6.5 0 1 0 8 14.5A6.5 6.5 0 0 0 8 1.5ZM8 6A2 2 0 1 1 8 10A2 2 0 0 1 8 6Z" fill="#000"/></svg>)");
+    Icon::registerGlyph("utm-chip",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path d="M5 1H6.5V3H9.5V1H11V3H12A1 1 0 0 1 13 4V5H15V6.5H13V9.5H15V11H13V12A1 1 0 0 1 12 13H11V15H9.5V13H6.5V15H5V13H4A1 1 0 0 1 3 12V11H1V9.5H3V6.5H1V5H3V4A1 1 0 0 1 4 3H5V1ZM4.5 4.5V11.5H11.5V4.5H4.5ZM6 6H10V10H6V6Z" fill="#000"/></svg>)");
+    Icon::registerGlyph("utm-fullscreen",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path d="M2 2H6.5V3.6H3.6V6.5H2V2ZM9.5 2H14V6.5H12.4V3.6H9.5V2ZM2 9.5H3.6V12.4H6.5V14H2V9.5ZM12.4 9.5H14V14H9.5V12.4H12.4V9.5Z" fill="#000"/></svg>)");
+    Icon::registerGlyph("utm-folder",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path d="M2 3A1.5 1.5 0 0 1 3.5 1.5H6.3L7.8 3.2H12.5A1.5 1.5 0 0 1 14 4.7V12.5A1.5 1.5 0 0 1 12.5 14H3.5A1.5 1.5 0 0 1 2 12.5V3Z" fill="#000"/></svg>)");
+    Icon::registerGlyph("utm-snapshot",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path d="M5.5 2.5L6.5 4H12.5A1.5 1.5 0 0 1 14 5.5V12A1.5 1.5 0 0 1 12.5 13.5H3.5A1.5 1.5 0 0 1 2 12V5.5A1.5 1.5 0 0 1 3.5 4H4.5L5.5 2.5ZM8 6.2A2.6 2.6 0 1 0 8 11.4A2.6 2.6 0 0 0 8 6.2Z" fill="#000"/></svg>)");
+}
+
+inline std::string formatBytesSize(uint64_t bytes)
+{
+    char buf[48];
+    double gib = double(bytes) / (1024.0 * 1024.0 * 1024.0);
+    if (gib >= 1.0) {
+        std::snprintf(buf, sizeof(buf), "%.1f GiB", gib);
+        return buf;
+    }
+    double mib = double(bytes) / (1024.0 * 1024.0);
+    std::snprintf(buf, sizeof(buf), "%.0f MiB", mib);
+    return buf;
+}
+
+inline std::string formatMemoryMib(int mib)
+{
+    if (mib >= 1024 && (mib % 1024 == 0))
+        return std::to_string(mib / 1024) + " GiB (" + std::to_string(mib) + " MiB)";
+    if (mib >= 1024) {
+        char buf[48];
+        std::snprintf(buf, sizeof(buf), "%.1f GiB (%d MiB)", mib / 1024.0, mib);
+        return buf;
+    }
+    return std::to_string(mib) + " MiB";
+}
+
+// Cutefish-style rounded card grouping rows with subtle dividers.
+class SectionCard : public cutefish::ui::Column
+{
+public:
+    SectionCard()
+    {
+        setSpacing(0);
+        setMargins({0, 2, 0, 2});
+        setLayoutHints({.fillWidth = true});
+    }
+
+protected:
+    void paint(cutefish::ui::Painter& painter) override
+    {
+        using namespace cutefish::ui;
+        const Theme& theme = Theme::current();
+        Color cardBg = theme.darkMode ? theme.secondBackground : Color::rgb(0xFFFFFF);
+        Color border = theme.text.withAlpha(theme.darkMode ? 0.10 : 0.07);
+        painter.drawRoundedRect(localRect(), {theme.mediumRadius, 0, Corners::Continuous},
+                                cardBg, 1, border);
+
+        const auto& kids = children();
+        for (size_t i = 0; i + 1 < kids.size(); ++i) {
+            if (!kids[i]->isVisible() || !kids[i + 1]->isVisible())
+                continue;
+            double y = kids[i]->geometry().bottom();
+            painter.drawHorizontalLine(16, y, std::max(0.0, geometry().width - 32),
+                                       theme.text.withAlpha(0.06));
+        }
+    }
+};
+
+// Key-value or form control row inside a SectionCard.
+class FormRow : public cutefish::ui::Row
+{
+public:
+    FormRow(const std::string& title, const std::string& subtitle = {})
+    {
+        using namespace cutefish::ui;
+        setSpacing(12);
+        setMargins({16, 10, 16, 10});
+        setLayoutHints({.fillWidth = true, .minimumHeight = subtitle.empty() ? 44.0 : 54.0});
+
+        auto* left = addChild<Column>();
+        left->setSpacing(2);
+        left->setLayoutHints({.fillWidth = true, .alignment = Alignment::Center});
+
+        m_title = left->addChild<Label>(title);
+        m_title->setWeight(500);
+
+        if (!subtitle.empty()) {
+            m_subtitle = left->addChild<Label>(subtitle);
+            m_subtitle->setFontSize(11);
+            m_subtitle->setColor(ColorRecipe(Theme::current().disabledText));
+            m_subtitle->setElide(Label::Elide::Right);
+        }
+    }
+
+    cutefish::ui::Label* titleLabel() const { return m_title; }
+    cutefish::ui::Label* subtitleLabel() const { return m_subtitle; }
+
+private:
+    cutefish::ui::Label* m_title = nullptr;
+    cutefish::ui::Label* m_subtitle = nullptr;
+};
+
+// Coloured pill badge indicating VM state.
+class StatusBadge : public cutefish::ui::View
+{
+public:
+    StatusBadge()
+    {
+        m_label = addChild<cutefish::ui::Label>("Stopped");
+        m_label->setFontSize(11);
+        m_label->setWeight(600);
+        m_label->setVerticallyCentered(true);
+        setState(VMState::Stopped);
+    }
+
+    void setState(VMState st)
+    {
+        using namespace cutefish::ui;
+        m_state = st;
+        m_label->setText(std::string(vmStateLabel(st)));
+
+        Color dotColor = Theme::current().disabledText;
+        if (st == VMState::Started)
+            dotColor = accent::green;
+        else if (st == VMState::Paused || st == VMState::Pausing || st == VMState::Saving)
+            dotColor = accent::orange;
+        else if (st == VMState::Starting || st == VMState::Resuming || st == VMState::Restoring)
+            dotColor = accent::blue;
+        else if (st == VMState::Error)
+            dotColor = accent::red;
+
+        m_dotColor = dotColor;
+        m_label->setColor(ColorRecipe(st == VMState::Stopped ? Theme::current().disabledText : dotColor));
+        requestLayout();
+        requestPaint();
+    }
+
+    cutefish::ui::SizeF sizeHint() const override
+    {
+        auto sz = m_label->sizeHint();
+        return {sz.width + 26, 22};
+    }
+
+protected:
+    void layout() override
+    {
+        m_label->setGeometry({18, 0, std::max(0.0, geometry().width - 24), geometry().height});
+    }
+
+    void paint(cutefish::ui::Painter& painter) override
+    {
+        using namespace cutefish::ui;
+        Color bg = (m_state == VMState::Stopped)
+            ? Theme::current().text.withAlpha(0.07)
+            : m_dotColor.withAlpha(0.15);
+        painter.fillRoundedRect(localRect(), geometry().height / 2.0, bg);
+        double dy = (geometry().height - 7.0) / 2.0;
+        painter.fillEllipse({8, dy, 7, 7}, m_dotColor);
+    }
+
+private:
+    VMState m_state = VMState::Stopped;
+    cutefish::ui::Color m_dotColor;
+    cutefish::ui::Label* m_label = nullptr;
+};
+
+// Renders UTM's OS PNG icon with rounded backing, or fallback glyph.
+class OsAvatarView : public cutefish::ui::View
+{
+public:
+    explicit OsAvatarView(double side = 40)
+        : m_side(side)
+    {
+        m_fallback = addChild<cutefish::ui::Icon>("utm-display", side * 0.55);
+    }
+
+    void setIconFile(const std::string& path)
+    {
+        if (m_path == path)
+            return;
+        m_path = path;
+        m_image = path.empty() ? cutefish::ui::Image() : cutefish::ui::Image::fromFile(path);
+        m_fallback->setVisible(m_image.isNull());
+        requestPaint();
+    }
+
+    cutefish::ui::SizeF sizeHint() const override { return {m_side, m_side}; }
+
+protected:
+    void layout() override
+    {
+        double g = m_side * 0.55;
+        m_fallback->setGeometry({(geometry().width - g) / 2, (geometry().height - g) / 2, g, g});
+    }
+
+    void paint(cutefish::ui::Painter& painter) override
+    {
+        using namespace cutefish::ui;
+        const Theme& theme = Theme::current();
+        double rad = std::min(10.0, m_side * 0.24);
+        painter.fillRoundedRect(localRect(), rad,
+                                theme.darkMode ? theme.text.withAlpha(0.08) : theme.text.withAlpha(0.05));
+        if (!m_image.isNull()) {
+            double pad = std::max(3.0, m_side * 0.10);
+            RectF dst{pad, pad, std::max(1.0, geometry().width - 2 * pad), std::max(1.0, geometry().height - 2 * pad)};
+            // Preserve aspect ratio
+            double imgAspect = double(m_image.width()) / double(std::max(1, m_image.height()));
+            double boxAspect = dst.width / dst.height;
+            RectF fit = dst;
+            if (imgAspect > boxAspect) {
+                fit.height = dst.width / imgAspect;
+                fit.y += (dst.height - fit.height) / 2.0;
+            } else {
+                fit.width = dst.height * imgAspect;
+                fit.x += (dst.width - fit.width) / 2.0;
+            }
+            painter.drawImage(m_image, fit);
+        }
+    }
+
+private:
+    double m_side;
+    std::string m_path;
+    cutefish::ui::Image m_image;
+    cutefish::ui::Icon* m_fallback = nullptr;
+};
+
+// Action button with glyph + label and optional primary/accent color.
+class ActionPillButton : public cutefish::ui::View
+{
+public:
+    ActionPillButton(const std::string& glyph, const std::string& text, bool primary = false)
+        : m_primary(primary)
+    {
+        using namespace cutefish::ui;
+        m_icon = addChild<Icon>(glyph, 14);
+        m_label = addChild<Label>(text);
+        m_label->setWeight(600);
+        m_label->setVerticallyCentered(true);
+        setTracksHover(true);
+        updateAppearance();
+    }
+
+    void setTextAndGlyph(const std::string& text, const std::string& glyph)
+    {
+        m_label->setText(text);
+        m_icon->setIconName(glyph);
+        requestLayout();
+        requestPaint();
+    }
+
+    void setAccentColor(std::optional<cutefish::ui::Color> custom)
+    {
+        m_customAccent = custom;
+        updateAppearance();
+        requestPaint();
+    }
+
+    void setPrimary(bool primary)
+    {
+        m_primary = primary;
+        updateAppearance();
+        requestPaint();
+    }
+
+    cutefish::ui::SizeF sizeHint() const override
+    {
+        auto lsz = m_label->sizeHint();
+        bool hasText = !m_label->text().empty();
+        double w = hasText ? (14 + 8 + lsz.width + 24) : 34;
+        return {w, 32};
+    }
+
+    bool acceptsPointer() const override { return true; }
+    bool acceptsFocus() const override { return true; }
+
+    std::function<void()> onClicked;
+
+protected:
+    void layout() override
+    {
+        double h = geometry().height;
+        if (m_label->text().empty()) {
+            m_icon->setGeometry({(geometry().width - 14) / 2, (h - 14) / 2, 14, 14});
+            m_label->setGeometry({0, 0, 0, 0});
+        } else {
+            m_icon->setGeometry({12, (h - 14) / 2, 14, 14});
+            m_label->setGeometry({33, 0, std::max(0.0, geometry().width - 44), h});
+        }
+    }
+
+    void enabledChanged() override
+    {
+        updateAppearance();
+        requestPaint();
+    }
+
+    void hoverChanged() override { requestPaint(); }
+
+    void pointerPress(const cutefish::ui::PointerEvent&) override
+    {
+        m_pressed = true;
+        requestPaint();
+    }
+
+    void pointerRelease(const cutefish::ui::PointerEvent& ev) override
+    {
+        bool wasPressed = m_pressed;
+        m_pressed = false;
+        requestPaint();
+        if (wasPressed && localRect().contains(ev.position) && isEnabled() && onClicked)
+            onClicked();
+    }
+
+    void paint(cutefish::ui::Painter& painter) override
+    {
+        using namespace cutefish::ui;
+        const Theme& theme = Theme::current();
+        updateAppearance();
+
+        Color base;
+        if (m_primary || m_customAccent.has_value()) {
+            base = m_customAccent.value_or(theme.highlight);
+            if (!isEnabled())
+                base = base.withAlpha(0.40);
+            else if (m_pressed)
+                base = base.withAlpha(0.82);
+            else if (isHovered())
+                base = base.withAlpha(0.92);
+        } else {
+            double alpha = m_pressed ? 0.16 : (isHovered() ? 0.10 : 0.06);
+            if (!isEnabled())
+                alpha = 0.03;
+            base = theme.text.withAlpha(alpha);
+        }
+        painter.fillRoundedRect(localRect(), theme.smallRadius, base);
+    }
+
+private:
+    void updateAppearance()
+    {
+        using namespace cutefish::ui;
+        if (m_primary || m_customAccent.has_value()) {
+            Color fg = Color::rgb(0xFFFFFF);
+            if (!isEnabled())
+                fg = fg.withAlpha(0.7);
+            m_icon->setColor(ColorRecipe(fg));
+            m_label->setColor(ColorRecipe(fg));
+        } else {
+            Color fg = isEnabled() ? Theme::current().text : Theme::current().disabledText;
+            m_icon->setColor(ColorRecipe(fg));
+            m_label->setColor(ColorRecipe(fg));
+        }
+    }
+
+    bool m_primary = false;
+    bool m_pressed = false;
+    std::optional<cutefish::ui::Color> m_customAccent;
+    cutefish::ui::Icon* m_icon = nullptr;
+    cutefish::ui::Label* m_label = nullptr;
+};
+
+} // namespace utm::ui_ext

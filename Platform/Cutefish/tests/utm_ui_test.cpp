@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: Apache-2.0
+// Headless UI Integration Tests for Native Cutefish UTM (Cutefish::Toolkit)
+
+#include "main_window.h"
+
+#include "ui/application.h"
+#include "ui/test_driver.h"
+
+#include <cstdlib>
+#include <filesystem>
+#include <iostream>
+#include <unistd.h>
+
+#define UTM_CHECK(expr)                                                                            \
+    do {                                                                                           \
+        if (!(expr)) {                                                                             \
+            std::cerr << "CHECK FAILED at " << __FILE__ << ":" << __LINE__ << ": " #expr << "\n"; \
+            std::exit(1);                                                                          \
+        }                                                                                          \
+    } while (false)
+
+namespace fs = std::filesystem;
+using namespace cutefish::ui;
+
+int main(int argc, char** argv)
+{
+    Application app(argc, argv, Application::Platform::Headless);
+    app.setApplicationId("cutefish-utm-test");
+
+    const char* shotEnv = std::getenv("UTM_SCREENSHOT_DIR");
+    std::string shotDir = shotEnv ? shotEnv : "";
+    if (!shotDir.empty())
+        fs::create_directories(shotDir);
+
+    fs::path testMachinesDir = fs::temp_directory_path() / ("utm-ui-machines-" + std::to_string(::getpid()));
+    fs::remove_all(testMachinesDir);
+    fs::create_directories(testMachinesDir);
+
+    utm::VMManager manager;
+    manager.setMachinesDirectory(testMachinesDir.string());
+    UTM_CHECK(manager.machines().empty());
+
+    utm::MainWindow mainWin(app, manager);
+
+    std::string driverError;
+    TestDriver driver(mainWin.window(), [&](const std::string& msg) {
+        driverError = msg;
+        std::cerr << "[TestDriver failure] " << msg << "\n";
+    });
+    driver.setActive(true);
+    driver.setKeyboardFocus(true);
+    driver.layout();
+
+    // 1. Verify empty welcome state & offscreen rendering
+    UTM_CHECK(driver.shows("welcome:create-vm"));
+    Image welcomeShot = mainWin.window().grab();
+    UTM_CHECK(!welcomeShot.isNull());
+    UTM_CHECK(welcomeShot.width() >= 860 && welcomeShot.height() >= 560);
+    if (!shotDir.empty())
+        welcomeShot.savePng(shotDir + "/01-welcome.png");
+
+    // 2. Drive the New VM Creation Wizard end-to-end
+    UTM_CHECK(driver.click("sidebar:new-vm"));
+    Window* wizWin = driver.dialog();
+    UTM_CHECK(wizWin != nullptr);
+
+    TestDriver wizDriver(*wizWin, [&](const std::string& msg) {
+        driverError = msg;
+        std::cerr << "[Wizard TestDriver failure] " << msg << "\n";
+    });
+    wizDriver.layout();
+    UTM_CHECK(wizDriver.shows("wizard:mode-virtualize"));
+    if (!shotDir.empty())
+        wizWin->grab().savePng(shotDir + "/02-wizard.png");
+
+    UTM_CHECK(wizDriver.click("wizard:next")); // -> Page 1 (OS & Boot Media)
+    UTM_CHECK(TestDriver::waitFor([&] { return wizDriver.shows("wizard:os-preset"); }, std::chrono::milliseconds(500)));
+    UTM_CHECK(wizDriver.click("wizard:next")); // -> Page 2 (Hardware & Storage)
+    UTM_CHECK(TestDriver::waitFor([&] { return wizDriver.shows("wizard:ram-slider"); }, std::chrono::milliseconds(500)));
+    UTM_CHECK(wizDriver.click("wizard:next")); // -> Page 3 (Summary & Name)
+    UTM_CHECK(TestDriver::waitFor([&] { return wizDriver.shows("wizard:vm-name"); }, std::chrono::milliseconds(500)));
+    UTM_CHECK(wizDriver.click("wizard:create"));
+    UTM_CHECK(driverError.empty());
+
+    // Let deferred dialog close run
+    UTM_CHECK(TestDriver::waitFor([&] { return driver.dialog() == nullptr; }, std::chrono::milliseconds(500)));
+    driver.layout();
+
+    // 3. Verify machine was created in library with valid .utm bundle + QCOW2 disk
+    UTM_CHECK(manager.machines().size() == 1);
+    utm::VMInstance* created = manager.machines().front().get();
+    UTM_CHECK(created->config().information.name == "Cutefish OS");
+    UTM_CHECK(fs::exists(fs::path(created->bundlePath()) / "config.plist"));
+    UTM_CHECK(!created->primaryDiskPath().empty());
+    UTM_CHECK(fs::exists(created->primaryDiskPath()));
+    UTM_CHECK(driver.text("header:title") == "Cutefish OS");
+    if (!shotDir.empty())
+        mainWin.window().grab().savePng(shotDir + "/03-overview.png");
+
+    // 4. Switch across tabs (Overview -> Display -> Serial -> Snapshots -> Logs -> Overview)
+    for (size_t tab = 1; tab <= 4; ++tab) {
+        UTM_CHECK(driver.chooseSegment("header:tabs", tab));
+        driver.layout();
+    }
+    UTM_CHECK(driver.chooseSegment("header:tabs", 0));
+    driver.layout();
+
+    // 5. Open VM Settings Dialog, switch tabs, and save updated configuration
+    UTM_CHECK(driver.click("header:settings-btn"));
+    Window* settingsWin = driver.dialog();
+    UTM_CHECK(settingsWin != nullptr);
+
+    TestDriver settingsDriver(*settingsWin, [&](const std::string& msg) {
+        driverError = msg;
+        std::cerr << "[Settings TestDriver failure] " << msg << "\n";
+    });
+    settingsDriver.layout();
+    UTM_CHECK(settingsDriver.shows("settings:name"));
+    if (!shotDir.empty())
+        settingsWin->grab().savePng(shotDir + "/04-settings.png");
+
+    for (size_t stTab = 1; stTab <= 5; ++stTab) {
+        UTM_CHECK(settingsDriver.chooseSegment("settings:tabs", stTab));
+        settingsDriver.layout();
+    }
+    UTM_CHECK(settingsDriver.click("settings:save"));
+    UTM_CHECK(TestDriver::waitFor([&] { return driver.dialog() == nullptr; }, std::chrono::milliseconds(500)));
+    driver.layout();
+
+    // Grab a final rendered frame of the populated Cutefish UTM main window
+    Image populatedShot = mainWin.window().grab();
+    UTM_CHECK(!populatedShot.isNull());
+    UTM_CHECK(driverError.empty());
+
+    fs::remove_all(testMachinesDir);
+    std::cout << "All UTM Cutefish Headless UI tests passed!\n";
+    return 0;
+}

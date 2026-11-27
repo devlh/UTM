@@ -1,0 +1,14 @@
+[Desktop Entry]
+Name=UTM
+GenericName=Virtual Machines
+GenericName[es]=Máquinas Virtuales
+Comment=Run virtual machines and emulate architectures natively on Cutefish OS
+Comment[es]=Ejecuta máquinas virtuales KVM y emula arquitecturas de forma nativa en Cutefish OS
+Exec=cutefish-utm %f
+Icon=cutefish-utm
+Terminal=false
+Type=Application
+StartupNotify=true
+Categories=System;Emulator;Utility;
+MimeType=application/x-utm-vm;inode/directory;
+Keywords=VM;QEMU;KVM;Virtualization;Emulator;UTM;Cutefish;
