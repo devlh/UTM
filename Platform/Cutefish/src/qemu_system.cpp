@@ -3,6 +3,7 @@
 
 #include "qemu_system.h"
 
+#include "base/event_loop.h"
 #include "base/json.h"
 #include "base/paths.h"
 #include "base/process.h"
@@ -707,6 +708,37 @@ QemuLaunchPlan QemuCommandBuilder::build(const UTMConfig& config,
     return plan;
 }
 
+namespace {
+
+struct SyncProcessResult
+{
+    bool finished = false;
+    std::string stdoutText;
+    std::string stderrText;
+};
+
+SyncProcessResult runSyncProcess(const std::string& program,
+                                 const std::vector<std::string>& args,
+                                 std::chrono::milliseconds timeout)
+{
+    std::optional<cutefish::base::EventLoop> tempLoop;
+    cutefish::base::EventLoop* loop = cutefish::base::EventLoop::current();
+    if (!loop) {
+        tempLoop.emplace();
+        loop = &*tempLoop;
+    }
+    cutefish::base::Process proc(loop);
+    SyncProcessResult res;
+    if (proc.start(program, args) && proc.waitForFinished(timeout)) {
+        res.finished = true;
+    }
+    res.stdoutText = proc.standardOutput();
+    res.stderrText = proc.standardError();
+    return res;
+}
+
+} // namespace
+
 bool QemuImg::createDiskImage(const std::string& path,
                               uint64_t sizeMib,
                               bool rawFormat,
@@ -717,7 +749,6 @@ bool QemuImg::createDiskImage(const std::string& path,
 
     std::string qemuImg = cutefish::base::paths::findExecutable("qemu-img");
     if (!qemuImg.empty()) {
-        cutefish::base::Process proc;
         std::vector<std::string> args = {
             "create",
             "-f",
@@ -725,12 +756,11 @@ bool QemuImg::createDiskImage(const std::string& path,
             path,
             std::to_string(std::max<uint64_t>(1, sizeMib)) + "M",
         };
-        if (proc.start(qemuImg, args) && proc.waitForFinished(std::chrono::seconds(30))) {
-            if (fs::exists(path))
-                return true;
-        }
-        if (errorOut && !proc.standardError().empty())
-            *errorOut = proc.standardError();
+        auto res = runSyncProcess(qemuImg, args, std::chrono::seconds(30));
+        if (res.finished && fs::exists(path))
+            return true;
+        if (errorOut && !res.stderrText.empty())
+            *errorOut = res.stderrText;
     }
 
     // Built-in fallback when qemu-img is not yet installed
@@ -765,14 +795,13 @@ bool QemuImg::resizeDiskImage(const std::string& path,
             *errorOut = "qemu-img is required to resize existing disk images.";
         return false;
     }
-    cutefish::base::Process proc;
-    if (!proc.start(qemuImg, {"resize", path, std::to_string(newSizeMib) + "M"}) ||
-        !proc.waitForFinished(std::chrono::seconds(30))) {
+    auto res = runSyncProcess(qemuImg, {"resize", path, std::to_string(newSizeMib) + "M"}, std::chrono::seconds(30));
+    if (!res.finished) {
         if (errorOut)
-            *errorOut = proc.standardError().empty() ? "qemu-img resize failed" : proc.standardError();
+            *errorOut = res.stderrText.empty() ? "qemu-img resize failed" : res.stderrText;
         return false;
     }
-    return proc.standardError().find("error:") == std::string::npos;
+    return res.stderrText.find("error:") == std::string::npos;
 }
 
 std::optional<DiskImageInfo> QemuImg::inspectDiskImage(const std::string& path)
@@ -783,10 +812,9 @@ std::optional<DiskImageInfo> QemuImg::inspectDiskImage(const std::string& path)
 
     std::string qemuImg = cutefish::base::paths::findExecutable("qemu-img");
     if (!qemuImg.empty()) {
-        cutefish::base::Process proc;
-        if (proc.start(qemuImg, {"info", "--output=json", path}) &&
-            proc.waitForFinished(std::chrono::seconds(5))) {
-            if (auto j = cutefish::base::json::Value::parse(proc.standardOutput())) {
+        auto res = runSyncProcess(qemuImg, {"info", "--output=json", path}, std::chrono::seconds(5));
+        if (res.finished) {
+            if (auto j = cutefish::base::json::Value::parse(res.stdoutText)) {
                 DiskImageInfo info;
                 info.format = (*j)["format"].toString("unknown");
                 info.virtualSizeBytes = static_cast<uint64_t>((*j)["virtual-size"].toInt(0));
@@ -821,13 +849,11 @@ std::vector<SnapshotEntry> QemuImg::listOfflineSnapshots(const std::string& qcow
     if (qemuImg.empty() || !fs::exists(qcow2Path))
         return list;
 
-    cutefish::base::Process proc;
-    if (!proc.start(qemuImg, {"info", "--output=json", qcow2Path}) ||
-        !proc.waitForFinished(std::chrono::seconds(5))) {
+    auto res = runSyncProcess(qemuImg, {"info", "--output=json", qcow2Path}, std::chrono::seconds(5));
+    if (!res.finished)
         return list;
-    }
 
-    auto j = cutefish::base::json::Value::parse(proc.standardOutput());
+    auto j = cutefish::base::json::Value::parse(res.stdoutText);
     if (!j || !(*j)["snapshots"].isArray())
         return list;
 
@@ -859,16 +885,10 @@ bool QemuImg::createOfflineSnapshot(const std::string& qcow2Path, const std::str
             *errorOut = "qemu-img not found";
         return false;
     }
-    cutefish::base::Process proc;
-    if (!proc.start(qemuImg, {"snapshot", "-c", name, qcow2Path}) ||
-        !proc.waitForFinished(std::chrono::seconds(30))) {
+    auto res = runSyncProcess(qemuImg, {"snapshot", "-c", name, qcow2Path}, std::chrono::seconds(30));
+    if (!res.finished || !res.stderrText.empty()) {
         if (errorOut)
-            *errorOut = proc.standardError();
-        return false;
-    }
-    if (!proc.standardError().empty()) {
-        if (errorOut)
-            *errorOut = proc.standardError();
+            *errorOut = res.stderrText;
         return false;
     }
     return true;
@@ -882,16 +902,10 @@ bool QemuImg::applyOfflineSnapshot(const std::string& qcow2Path, const std::stri
             *errorOut = "qemu-img not found";
         return false;
     }
-    cutefish::base::Process proc;
-    if (!proc.start(qemuImg, {"snapshot", "-a", name, qcow2Path}) ||
-        !proc.waitForFinished(std::chrono::seconds(30))) {
+    auto res = runSyncProcess(qemuImg, {"snapshot", "-a", name, qcow2Path}, std::chrono::seconds(30));
+    if (!res.finished || !res.stderrText.empty()) {
         if (errorOut)
-            *errorOut = proc.standardError();
-        return false;
-    }
-    if (!proc.standardError().empty()) {
-        if (errorOut)
-            *errorOut = proc.standardError();
+            *errorOut = res.stderrText;
         return false;
     }
     return true;
@@ -905,16 +919,10 @@ bool QemuImg::deleteOfflineSnapshot(const std::string& qcow2Path, const std::str
             *errorOut = "qemu-img not found";
         return false;
     }
-    cutefish::base::Process proc;
-    if (!proc.start(qemuImg, {"snapshot", "-d", name, qcow2Path}) ||
-        !proc.waitForFinished(std::chrono::seconds(30))) {
+    auto res = runSyncProcess(qemuImg, {"snapshot", "-d", name, qcow2Path}, std::chrono::seconds(30));
+    if (!res.finished || !res.stderrText.empty()) {
         if (errorOut)
-            *errorOut = proc.standardError();
-        return false;
-    }
-    if (!proc.standardError().empty()) {
-        if (errorOut)
-            *errorOut = proc.standardError();
+            *errorOut = res.stderrText;
         return false;
     }
     return true;

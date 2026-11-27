@@ -168,11 +168,25 @@ public:
         };
     }
 
+    void setSidebarCollapsed(bool collapsed)
+    {
+        if (m_collapsed == collapsed)
+            return;
+        m_collapsed = collapsed;
+        m_sidebar->setVisible(!collapsed);
+        m_divider->setVisible(!collapsed);
+        requestLayout();
+    }
+
 protected:
     void layout() override
     {
         double w = geometry().width;
         double h = geometry().height;
+        if (m_collapsed) {
+            m_right->setGeometry({0, 0, w, h});
+            return;
+        }
         double sw = std::clamp(m_sidebarWidth, 220.0, std::max(220.0, w - 420.0));
         m_sidebar->setGeometry({0, 0, sw, h});
         m_right->setGeometry({sw, 0, std::max(0.0, w - sw), h});
@@ -184,6 +198,7 @@ private:
     View* m_right = nullptr;
     SidebarDivider* m_divider = nullptr;
     double m_sidebarWidth = 270;
+    bool m_collapsed = false;
 };
 
 } // namespace
@@ -293,18 +308,17 @@ MainWindow::MainWindow(Application& app, VMManager& manager)
         }
     };
 
-    // Right Pane
-    auto* rightPane = new Column();
-    rightPane->setSpacing(0);
+    // Right Pane (uses FullScreenShellView so fullscreen is 100% edge-to-edge with sliding glass bar)
+    auto mainHeader = std::make_unique<WindowHeader>(46);
+    m_mainHeader = mainHeader.get();
+    m_mainHeader->setButtonsCentered(true);
+    m_mainHeader->setCloseVisible(false);
+    m_mainHeader->setMinimizeVisible(false);
+    m_mainHeader->setMaximizeVisible(false);
+    m_mainHeader->setButtonMargin(0);
+    m_mainHeader->setLayoutHints({.fillWidth = true, .preferredHeight = 46});
 
-    auto* mainHeader = rightPane->addChild<WindowHeader>(46);
-    mainHeader->setCloseVisible(false);
-    mainHeader->setMinimizeVisible(false);
-    mainHeader->setMaximizeVisible(false);
-    mainHeader->setButtonMargin(0);
-    mainHeader->setLayoutHints({.fillWidth = true, .preferredHeight = 46});
-
-    auto* hbar = mainHeader->setContent<Row>();
+    auto* hbar = m_mainHeader->setContent<Row>();
     hbar->setSpacing(6);
     hbar->setMargins({16, 0, 12, 0});
 
@@ -412,16 +426,17 @@ MainWindow::MainWindow(Application& app, VMManager& manager)
     };
 
     // Content stack under right header
-    m_paneStack = rightPane->addChild<Column>();
+    auto paneStack = std::make_unique<Column>();
+    m_paneStack = paneStack.get();
     m_paneStack->setLayoutHints({.fillWidth = true, .fillHeight = true});
 
     m_overviewScroll = m_paneStack->addChild<ScrollView>();
     m_overviewScroll->setLayoutHints({.fillWidth = true, .fillHeight = true});
 
-    auto* dispWrap = m_paneStack->addChild<Column>();
-    dispWrap->setMargins({16, 8, 16, 16});
-    dispWrap->setLayoutHints({.fillWidth = true, .fillHeight = true});
-    m_embeddedDisplay = dispWrap->addChild<VMDisplayView>();
+    m_dispWrap = m_paneStack->addChild<Column>();
+    m_dispWrap->setMargins({16, 8, 16, 16});
+    m_dispWrap->setLayoutHints({.fillWidth = true, .fillHeight = true});
+    m_embeddedDisplay = m_dispWrap->addChild<VMDisplayView>();
     m_embeddedDisplay->setLayoutHints({.fillWidth = true, .fillHeight = true});
     m_embeddedDisplay->onStartRequested = [this] {
         if (!m_selected)
@@ -429,6 +444,9 @@ MainWindow::MainWindow(Application& app, VMManager& manager)
         std::string err;
         if (!m_selected->start(false, &err))
             showStartErrorOrPromptInstall(m_selected, err);
+    };
+    m_embeddedDisplay->onToggleFullScreenRequested = [this] {
+        m_window.setFullScreen(!m_window.states().fullScreen);
     };
 
     auto* serWrap = m_paneStack->addChild<Column>();
@@ -442,12 +460,28 @@ MainWindow::MainWindow(Application& app, VMManager& manager)
     m_logsScroll = m_paneStack->addChild<ScrollView>();
     m_logsScroll->setLayoutHints({.fillWidth = true, .fillHeight = true});
 
-    m_window.setContentView(std::make_unique<SplitWorkspaceView>(sidebar, rightPane, 270));
+    auto* rightShell = new ui_ext::FullScreenShellView(
+        &m_window, std::move(mainHeader), std::move(paneStack), 46);
+    m_rightShell = rightShell;
+
+    auto splitView = std::make_unique<SplitWorkspaceView>(sidebar, rightShell, 270);
+    SplitWorkspaceView* splitPtr = splitView.get();
+    m_setSidebarCollapsed = [splitPtr](bool collapsed) {
+        splitPtr->setSidebarCollapsed(collapsed);
+    };
+    m_window.setContentView(std::move(splitView));
+
+    m_window.onStatesChanged = [this] {
+        applyFullScreenState(m_window.states().fullScreen);
+    };
 
     // Keyboard shortcuts
     m_window.addShortcut(ControlModifier, key::letter('n'), [this] { openNewVmWizard(); });
     m_window.addShortcut(ControlModifier, key::letter('o'), [this] { openImportDialog(); });
     m_window.addShortcut(ControlModifier, ',', [this] { openSettingsForSelected(); });
+    m_window.addShortcut(ControlModifier | AltModifier, key::letter('f'), [this] {
+        m_window.setFullScreen(!m_window.states().fullScreen);
+    });
     m_window.addShortcut(ControlModifier, key::letter('r'), [this] {
         if (m_selected && !m_selected->isRunningOrPaused()) {
             std::string err;
@@ -562,6 +596,9 @@ void MainWindow::setupMenus()
         if (m_selected)
             openPopoutDisplay(m_selected);
     });
+    vmMenu->addItem("Toggle Full Screen", [this] {
+        m_window.setFullScreen(!m_window.states().fullScreen);
+    }, "Ctrl+Alt+F");
     vmMenu->addItem("Settings…", [this] { openSettingsForSelected(); }, "Ctrl+,");
 
     auto* helpMenu = m_mainMenu.addSubmenu("Help");
@@ -647,6 +684,42 @@ void MainWindow::selectMachine(VMInstance* vm)
         m_list->reload();
 
     refreshRightPane();
+}
+
+void MainWindow::applyFullScreenState(bool fullScreen)
+{
+    if (m_setSidebarCollapsed)
+        m_setSidebarCollapsed(fullScreen);
+
+    if (m_mainHeader) {
+        m_mainHeader->setCloseVisible(fullScreen);
+        m_mainHeader->setMinimizeVisible(fullScreen);
+        m_mainHeader->setMinimizeEnabled(!fullScreen);
+        m_mainHeader->setMaximizeVisible(fullScreen);
+        m_mainHeader->setButtonMargin(fullScreen ? 10 : 0);
+    }
+
+    if (m_dispWrap)
+        m_dispWrap->setMargins(fullScreen ? Margins{0, 0, 0, 0} : Margins{16, 8, 16, 16});
+    if (m_embeddedDisplay)
+        m_embeddedDisplay->setFramelessFullScreen(fullScreen);
+
+    if (fullScreen && m_selected && m_activeTab == 0) {
+        // Switch automatically to Display tab when entering fullscreen with a selected VM
+        m_activeTab = 1;
+        if (m_paneTabs)
+            m_paneTabs->setCurrentIndex(1, false);
+        refreshRightPane();
+    }
+
+    if (m_rightShell)
+        m_rightShell->setFullScreenMode(fullScreen);
+}
+
+void MainWindow::setFullScreenHeaderRevealedForTest(bool revealed)
+{
+    if (m_rightShell)
+        m_rightShell->setRevealedManual(revealed, 0);
 }
 
 void MainWindow::refreshRightPane()

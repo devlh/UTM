@@ -32,6 +32,9 @@ public:
     void setVirtualMachine(VMInstance* vm);
     VMInstance* virtualMachine() const { return m_vm; }
 
+    void setFramelessFullScreen(bool fullScreen);
+    bool isFramelessFullScreen() const { return m_framelessFullScreen; }
+
     cutefish::ui::SizeF sizeHint() const override { return {640, 400}; }
     bool acceptsPointer() const override { return true; }
     bool acceptsFocus() const override { return true; }
@@ -64,6 +67,7 @@ private:
     cutefish::base::Subscription m_frameSub;
     cutefish::base::Subscription m_stateSub;
     uint8_t m_buttonMask = 0;
+    bool m_framelessFullScreen = false;
 
     cutefish::ui::Label* m_statusLabel = nullptr;
     ui_ext::ActionPillButton* m_overlayStartBtn = nullptr;
@@ -95,6 +99,7 @@ public:
     VMInstance* virtualMachine() const { return m_vm; }
     cutefish::ui::Window* window() { return &m_window; }
     void showAndActivate();
+    void applyFullScreenState(bool fullScreen);
 
     std::function<void()> onClosed;
 
@@ -107,11 +112,15 @@ private:
     std::unique_ptr<cutefish::ui::Toast> m_toast;
     std::unique_ptr<cutefish::ui::FileChooser> m_isoChooser;
 
+    ui_ext::FullScreenShellView* m_shell = nullptr;
+    cutefish::ui::WindowHeader* m_header = nullptr;
+    cutefish::ui::Column* m_body = nullptr;
     cutefish::ui::Label* m_titleLabel = nullptr;
     ui_ext::StatusBadge* m_badge = nullptr;
     ui_ext::ActionPillButton* m_runPauseBtn = nullptr;
     ui_ext::ActionPillButton* m_stopBtn = nullptr;
     ui_ext::ActionPillButton* m_restartBtn = nullptr;
+    ui_ext::ActionPillButton* m_fsBtn = nullptr;
     VMDisplayView* m_displayView = nullptr;
 
     cutefish::base::Subscription m_stateSub;

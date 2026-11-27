@@ -133,6 +133,36 @@ int main(int argc, char** argv)
     // Grab a final rendered frame of the populated Cutefish UTM main window
     Image populatedShot = mainWin.window().grab();
     UTM_CHECK(!populatedShot.isNull());
+
+    // 6. Verify macOS-style edge-to-edge Fullscreen mode (header & sidebar hidden, VM fills 100% of window)
+    mainWin.applyFullScreenState(true);
+    driver.layout();
+    UTM_CHECK(!driver.shows("sidebar:list"));
+    UTM_CHECK(!driver.shows("shell:header-bar"));
+    UTM_CHECK(driver.shows("display:canvas"));
+    RectF fsCanvas = driver.frame("display:canvas");
+    UTM_CHECK(fsCanvas.x == 0 && fsCanvas.y == 0);
+    UTM_CHECK(fsCanvas.width == mainWin.window().size().width);
+    UTM_CHECK(fsCanvas.height == mainWin.window().size().height);
+    if (!shotDir.empty())
+        mainWin.window().grab().savePng(shotDir + "/05-fullscreen.png");
+
+    // Verify top-edge reveal shows floating frosted-glass header without shrinking display:canvas
+    mainWin.setFullScreenHeaderRevealedForTest(true);
+    driver.layout();
+    UTM_CHECK(driver.shows("shell:header-bar"));
+    RectF fsCanvasRevealed = driver.frame("display:canvas");
+    UTM_CHECK(fsCanvasRevealed.x == 0 && fsCanvasRevealed.y == 0);
+    UTM_CHECK(fsCanvasRevealed.width == mainWin.window().size().width);
+    UTM_CHECK(fsCanvasRevealed.height == mainWin.window().size().height);
+    if (!shotDir.empty())
+        mainWin.window().grab().savePng(shotDir + "/06-fullscreen-revealed.png");
+
+    // Exiting fullscreen restores sidebar and header bar cleanly
+    mainWin.applyFullScreenState(false);
+    driver.layout();
+    UTM_CHECK(driver.shows("sidebar:list"));
+    UTM_CHECK(driver.shows("shell:header-bar"));
     UTM_CHECK(driverError.empty());
 
     fs::remove_all(testMachinesDir);

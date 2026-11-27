@@ -48,6 +48,8 @@ public:
     void openSettingsForSelected();
     void openPopoutDisplay(VMInstance* vm);
     void selectMachine(VMInstance* vm);
+    void applyFullScreenState(bool fullScreen);
+    void setFullScreenHeaderRevealedForTest(bool revealed);
 
 private:
     void setupMenus();
@@ -87,6 +89,10 @@ private:
     int m_activeTab = 0; // 0=Overview, 1=Display, 2=Serial, 3=Snapshots, 4=Logs
 
     cutefish::ui::View* m_sidebar = nullptr;
+    cutefish::ui::WindowHeader* m_mainHeader = nullptr;
+    ui_ext::FullScreenShellView* m_rightShell = nullptr;
+    cutefish::ui::Column* m_dispWrap = nullptr;
+    std::function<void(bool)> m_setSidebarCollapsed;
     cutefish::ui::SearchField* m_search = nullptr;
     cutefish::ui::ListView* m_list = nullptr;
     cutefish::ui::Label* m_headerTitle = nullptr;

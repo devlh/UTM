@@ -153,10 +153,23 @@ void VMDisplayView::layout()
     }
 }
 
+void VMDisplayView::setFramelessFullScreen(bool fullScreen)
+{
+    if (m_framelessFullScreen == fullScreen)
+        return;
+    m_framelessFullScreen = fullScreen;
+    setChildClipRadius(fullScreen ? 0 : 10);
+    requestPaint();
+}
+
 void VMDisplayView::paint(Painter& painter)
 {
     const Theme& theme = Theme::current();
-    painter.fillRoundedRect(localRect(), theme.mediumRadius, Color::rgb(0x101217), Corners::Continuous);
+    if (m_framelessFullScreen) {
+        painter.fillRect(localRect(), Color::rgb(0x000000));
+    } else {
+        painter.fillRoundedRect(localRect(), theme.mediumRadius, Color::rgb(0x101217), Corners::Continuous);
+    }
 
     if (m_vm && !m_vm->displayImage().isNull()) {
         RectF dst = displayTargetRect();
@@ -168,12 +181,14 @@ void VMDisplayView::paint(Painter& painter)
         painter.restore();
     }
 
-    if (hasFocus() && m_vm && m_vm->state() == VMState::Started) {
-        painter.strokeRoundedRect(localRect(), theme.mediumRadius, theme.highlight.withAlpha(0.85), 2,
-                                  Corners::Continuous);
-    } else {
-        painter.strokeRoundedRect(localRect(), theme.mediumRadius, Color::rgb(0xFFFFFF).withAlpha(0.08), 1,
-                                  Corners::Continuous);
+    if (!m_framelessFullScreen) {
+        if (hasFocus() && m_vm && m_vm->state() == VMState::Started) {
+            painter.strokeRoundedRect(localRect(), theme.mediumRadius, theme.highlight.withAlpha(0.85), 2,
+                                      Corners::Continuous);
+        } else {
+            painter.strokeRoundedRect(localRect(), theme.mediumRadius, Color::rgb(0xFFFFFF).withAlpha(0.08), 1,
+                                      Corners::Continuous);
+        }
     }
 }
 
@@ -373,15 +388,13 @@ VMDisplayWindow::VMDisplayWindow(VMInstance* vm)
     m_window.setRestoresSize("display");
     m_toast = std::make_unique<Toast>(&m_window);
 
-    auto root = std::make_unique<Column>();
-    root->setSpacing(0);
+    auto header = std::make_unique<WindowHeader>(46);
+    m_header = header.get();
+    m_header->setButtonsCentered(true);
+    m_header->setButtonMargin(10);
+    m_header->setLayoutHints({.fillWidth = true, .preferredHeight = 46});
 
-    auto* header = root->addChild<WindowHeader>(46);
-    header->setButtonsCentered(true);
-    header->setButtonMargin(10);
-    header->setLayoutHints({.fillWidth = true, .preferredHeight = 46});
-
-    auto* hbar = header->setContent<Row>();
+    auto* hbar = m_header->setContent<Row>();
     hbar->setSpacing(8);
     hbar->setMargins({10, 0, 12, 0});
 
@@ -451,25 +464,38 @@ VMDisplayWindow::VMDisplayWindow(VMInstance* vm)
         });
     };
 
-    auto* fsBtn = hbar->addChild<ui_ext::ActionPillButton>("utm-fullscreen", "");
-    fsBtn->setToolTip("Toggle Fullscreen (Ctrl+Alt+F)");
-    fsBtn->setLayoutHints({.alignment = Alignment::Center});
-    fsBtn->onClicked = [this] {
+    m_fsBtn = hbar->addChild<ui_ext::ActionPillButton>("utm-fullscreen", "");
+    m_fsBtn->setName("displaywin:fullscreen-btn");
+    m_fsBtn->setToolTip("Toggle Fullscreen (Ctrl+Alt+F)");
+    m_fsBtn->setLayoutHints({.alignment = Alignment::Center});
+    m_fsBtn->onClicked = [this] {
         m_window.setFullScreen(!m_window.states().fullScreen);
     };
 
-    auto* body = root->addChild<Column>();
-    body->setMargins({10, 4, 10, 10});
-    body->setLayoutHints({.fillWidth = true, .fillHeight = true});
+    auto body = std::make_unique<Column>();
+    m_body = body.get();
+    m_body->setMargins({10, 4, 10, 10});
+    m_body->setLayoutHints({.fillWidth = true, .fillHeight = true});
 
-    m_displayView = body->addChild<VMDisplayView>();
+    m_displayView = m_body->addChild<VMDisplayView>();
     m_displayView->setVirtualMachine(m_vm);
     m_displayView->setLayoutHints({.fillWidth = true, .fillHeight = true});
     m_displayView->onToggleFullScreenRequested = [this] {
         m_window.setFullScreen(!m_window.states().fullScreen);
     };
 
-    m_window.setContentView(std::move(root));
+    auto shell = std::make_unique<ui_ext::FullScreenShellView>(
+        &m_window, std::move(header), std::move(body), 46);
+    m_shell = shell.get();
+    m_window.setContentView(std::move(shell));
+
+    m_window.onStatesChanged = [this] {
+        applyFullScreenState(m_window.states().fullScreen);
+    };
+    m_window.addShortcut(ControlModifier | AltModifier, key::letter('f'), [this] {
+        m_window.setFullScreen(!m_window.states().fullScreen);
+    });
+
     m_window.onCloseRequested = [this] {
         if (onClosed)
             onClosed();
@@ -489,6 +515,20 @@ void VMDisplayWindow::showAndActivate()
     m_window.activate();
     if (m_displayView)
         m_displayView->setFocus();
+}
+
+void VMDisplayWindow::applyFullScreenState(bool fullScreen)
+{
+    if (m_header)
+        m_header->setMinimizeEnabled(!fullScreen);
+    if (m_body)
+        m_body->setMargins(fullScreen ? Margins{0, 0, 0, 0} : Margins{10, 4, 10, 10});
+    if (m_displayView)
+        m_displayView->setFramelessFullScreen(fullScreen);
+    if (m_fsBtn)
+        m_fsBtn->setToolTip(fullScreen ? "Exit Fullscreen (Ctrl+Alt+F)" : "Enter Fullscreen (Ctrl+Alt+F)");
+    if (m_shell)
+        m_shell->setFullScreenMode(fullScreen);
 }
 
 void VMDisplayWindow::refreshToolbar()

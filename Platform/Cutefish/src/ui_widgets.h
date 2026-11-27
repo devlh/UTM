@@ -5,6 +5,7 @@
 
 #include "vm_instance.h"
 
+#include "ui/animation.h"
 #include "ui/icon.h"
 #include "ui/image.h"
 #include "ui/label.h"
@@ -12,6 +13,7 @@
 #include "ui/painter.h"
 #include "ui/theme.h"
 #include "ui/view.h"
+#include "ui/window.h"
 
 #include <algorithm>
 #include <cstdio>
@@ -403,6 +405,210 @@ private:
     std::optional<cutefish::ui::Color> m_customAccent;
     cutefish::ui::Icon* m_icon = nullptr;
     cutefish::ui::Label* m_label = nullptr;
+};
+
+// Translucent frosted-glass wrapper around a WindowHeader in fullscreen mode.
+class FloatingHeaderContainer : public cutefish::ui::View
+{
+public:
+    explicit FloatingHeaderContainer(double barHeight = 46)
+        : m_barHeight(barHeight)
+    {
+    }
+
+    void setFloatingGlass(bool glass)
+    {
+        if (m_glass == glass)
+            return;
+        m_glass = glass;
+        setLayered(glass);
+        updateBackdrop();
+        requestPaint();
+    }
+
+    cutefish::ui::SizeF sizeHint() const override { return {0, m_barHeight}; }
+
+protected:
+    void layout() override
+    {
+        for (const auto& child : children())
+            child->setGeometry(localRect());
+        updateBackdrop();
+    }
+
+    void paint(cutefish::ui::Painter& painter) override
+    {
+        if (!m_glass)
+            return;
+        using namespace cutefish::ui;
+        const Theme& theme = Theme::current();
+        Color tint = theme.darkMode
+            ? theme.background.withAlpha(0.76)
+            : theme.background.withAlpha(0.82);
+        painter.fillRect(localRect(), tint);
+        painter.drawHorizontalLine(0, geometry().height - 1, geometry().width,
+                                   theme.text.withAlpha(0.12));
+    }
+
+private:
+    void updateBackdrop()
+    {
+        if (m_glass && geometry().width > 0 && geometry().height > 0) {
+            setBackdrop({{localRect(), 0}}, 20, 1.15);
+        } else {
+            setBackdrop({}, 0);
+        }
+    }
+
+    double m_barHeight;
+    bool m_glass = false;
+};
+
+// Coordinates normal docked WindowHeader vs. macOS/Cutefish edge-to-edge fullscreen
+// where the content fills 100% of the screen and the header slides down underneath
+// Cutefish OS's Global Menu when revealed.
+class FullScreenShellView : public cutefish::ui::View
+{
+public:
+    FullScreenShellView(cutefish::ui::Window* window,
+                        std::unique_ptr<cutefish::ui::View> headerView,
+                        std::unique_ptr<cutefish::ui::View> bodyView,
+                        double headerHeight = 46)
+        : m_win(window)
+        , m_headerHeight(headerHeight)
+    {
+        setTracksHover(true);
+
+        // Body is added first so the floating header paints above it
+        m_body = bodyView.get();
+        addChild(std::move(bodyView));
+
+        m_headerBar = addChild<FloatingHeaderContainer>(headerHeight);
+        m_headerBar->setName("shell:header-bar");
+        m_headerBar->addChild(std::move(headerView));
+
+        m_anim = std::make_unique<cutefish::ui::Animation>(m_win);
+        m_anim->setEasing(cutefish::ui::Animation::Easing::OutCubic);
+        m_anim->onUpdate = [this](double t) {
+            m_revealValue = m_animFrom + (m_animTo - m_animFrom) * t;
+            requestLayout();
+        };
+        m_anim->onFinished = [this] {
+            m_revealValue = m_animTo;
+            requestLayout();
+        };
+
+        if (m_win) {
+            m_win->setFullScreenBars(static_cast<int>(m_headerHeight), false);
+            m_win->setFullScreenRevealHandler([this](int offset, int durationMs) {
+                if (!m_fullScreen)
+                    return;
+                m_compositorManaged = true;
+                if (offset > 0) {
+                    m_panelOffset = static_cast<double>(offset);
+                    m_win->setFullScreenBars(offset + static_cast<int>(m_headerHeight), false);
+                    animateReveal(1.0, durationMs);
+                } else {
+                    m_win->setFullScreenBars(static_cast<int>(m_headerHeight), false);
+                    animateReveal(0.0, durationMs);
+                }
+            });
+        }
+    }
+
+    void setFullScreenMode(bool fullScreen)
+    {
+        if (m_fullScreen == fullScreen)
+            return;
+        m_fullScreen = fullScreen;
+        m_anim->stop();
+        m_panelOffset = 0;
+        m_compositorManaged = false;
+        m_revealValue = fullScreen ? 0.0 : 1.0;
+        m_headerBar->setFloatingGlass(fullScreen);
+        if (m_win)
+            m_win->setFullScreenBars(static_cast<int>(m_headerHeight), false);
+        requestLayout();
+        requestPaint();
+    }
+
+    bool isFullScreenMode() const { return m_fullScreen; }
+    bool isHeaderRevealed() const { return !m_fullScreen || m_revealValue > 0.01; }
+
+    void setRevealedManual(bool reveal, int durationMs = 180)
+    {
+        if (!m_fullScreen)
+            return;
+        animateReveal(reveal ? 1.0 : 0.0, durationMs);
+    }
+
+protected:
+    void layout() override
+    {
+        double w = geometry().width;
+        double h = geometry().height;
+
+        if (!m_fullScreen) {
+            m_headerBar->setVisible(true);
+            m_headerBar->setGeometry({0, 0, w, m_headerHeight});
+            m_body->setGeometry({0, m_headerHeight, w, std::max(0.0, h - m_headerHeight)});
+            return;
+        }
+
+        // Fullscreen: body occupies 100% of screen edge-to-edge without margins or borders
+        m_body->setGeometry({0, 0, w, h});
+
+        if (m_revealValue <= 0.005) {
+            m_headerBar->setVisible(false);
+            m_headerBar->setGeometry({0, -m_headerHeight, w, m_headerHeight});
+        } else {
+            m_headerBar->setVisible(true);
+            double targetY = m_panelOffset;
+            double curY = -m_headerHeight + (targetY + m_headerHeight) * m_revealValue;
+            m_headerBar->setGeometry({0, curY, w, m_headerHeight});
+        }
+    }
+
+    void hoverMove(const cutefish::ui::PointerEvent& ev) override
+    {
+        if (!m_fullScreen || m_compositorManaged)
+            return;
+        // Fallback top-edge reveal when running in headless tests or non-Cutefish Wayland compositors
+        if (ev.position.y <= 3.0 && m_animTo < 0.5) {
+            animateReveal(1.0, 160);
+        } else if (ev.position.y > (m_panelOffset + m_headerHeight + 14.0) && m_animTo > 0.5) {
+            animateReveal(0.0, 160);
+        }
+    }
+
+private:
+    void animateReveal(double target, int durationMs)
+    {
+        m_animTo = target;
+        if (durationMs <= 0) {
+            m_anim->stop();
+            m_revealValue = target;
+            requestLayout();
+            return;
+        }
+        m_animFrom = m_revealValue;
+        m_anim->stop();
+        m_anim->setDuration(std::chrono::milliseconds(durationMs));
+        m_anim->start();
+    }
+
+    cutefish::ui::Window* m_win = nullptr;
+    cutefish::ui::View* m_body = nullptr;
+    FloatingHeaderContainer* m_headerBar = nullptr;
+    std::unique_ptr<cutefish::ui::Animation> m_anim;
+
+    double m_headerHeight = 46;
+    bool m_fullScreen = false;
+    bool m_compositorManaged = false;
+    double m_panelOffset = 0;
+    double m_revealValue = 1.0;
+    double m_animFrom = 1.0;
+    double m_animTo = 1.0;
 };
 
 } // namespace utm::ui_ext
