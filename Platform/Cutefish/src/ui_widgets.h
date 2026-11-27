@@ -407,7 +407,10 @@ private:
     cutefish::ui::Label* m_label = nullptr;
 };
 
-// Translucent frosted-glass wrapper around a WindowHeader in fullscreen mode.
+// Solid/frosted wrapper around a WindowHeader in fullscreen mode.
+// Covers both the compositor's revealed Global Menu strip (0 .. topInset)
+// and the 46px UTM toolbar (topInset .. topInset + barHeight) so the
+// translucent Global Menu has a solid, legible theme backing in fullscreen.
 class FloatingHeaderContainer : public cutefish::ui::View
 {
 public:
@@ -422,18 +425,30 @@ public:
             return;
         m_glass = glass;
         setLayered(glass);
-        updateBackdrop();
+        requestLayout();
         requestPaint();
     }
 
-    cutefish::ui::SizeF sizeHint() const override { return {0, m_barHeight}; }
+    void setTopInset(double inset)
+    {
+        if (m_topInset == inset)
+            return;
+        m_topInset = inset;
+        requestLayout();
+        requestPaint();
+    }
+
+    double topInset() const { return m_topInset; }
+    double totalHeight() const { return m_topInset + m_barHeight; }
+
+    cutefish::ui::SizeF sizeHint() const override { return {0, totalHeight()}; }
 
 protected:
     void layout() override
     {
+        double y = m_glass ? m_topInset : 0.0;
         for (const auto& child : children())
-            child->setGeometry(localRect());
-        updateBackdrop();
+            child->setGeometry({0, y, geometry().width, m_barHeight});
     }
 
     void paint(cutefish::ui::Painter& painter) override
@@ -442,25 +457,21 @@ protected:
             return;
         using namespace cutefish::ui;
         const Theme& theme = Theme::current();
-        Color tint = theme.darkMode
-            ? theme.background.withAlpha(0.76)
-            : theme.background.withAlpha(0.82);
-        painter.fillRect(localRect(), tint);
+        Color solidBg = theme.darkMode
+            ? theme.secondBackground.withAlpha(0.98)
+            : theme.background.withAlpha(0.98);
+        painter.fillRect(localRect(), solidBg);
+        if (m_topInset > 0) {
+            painter.drawHorizontalLine(0, m_topInset, geometry().width,
+                                       theme.text.withAlpha(0.08));
+        }
         painter.drawHorizontalLine(0, geometry().height - 1, geometry().width,
-                                   theme.text.withAlpha(0.12));
+                                   theme.text.withAlpha(0.14));
     }
 
 private:
-    void updateBackdrop()
-    {
-        if (m_glass && geometry().width > 0 && geometry().height > 0) {
-            setBackdrop({{localRect(), 0}}, 20, 1.15);
-        } else {
-            setBackdrop({}, 0);
-        }
-    }
-
     double m_barHeight;
+    double m_topInset = 0;
     bool m_glass = false;
 };
 
@@ -506,6 +517,7 @@ public:
                 m_compositorManaged = true;
                 if (offset > 0) {
                     m_panelOffset = static_cast<double>(offset);
+                    m_headerBar->setTopInset(m_panelOffset);
                     m_win->setFullScreenBars(offset + static_cast<int>(m_headerHeight), false);
                     animateReveal(1.0, durationMs);
                 } else {
@@ -525,6 +537,7 @@ public:
         m_panelOffset = 0;
         m_compositorManaged = false;
         m_revealValue = fullScreen ? 0.0 : 1.0;
+        m_headerBar->setTopInset(0);
         m_headerBar->setFloatingGlass(fullScreen);
         if (m_win)
             m_win->setFullScreenBars(static_cast<int>(m_headerHeight), false);
@@ -558,14 +571,14 @@ protected:
         // Fullscreen: body occupies 100% of screen edge-to-edge without margins or borders
         m_body->setGeometry({0, 0, w, h});
 
+        double barTotalH = m_headerBar->totalHeight();
         if (m_revealValue <= 0.005) {
             m_headerBar->setVisible(false);
-            m_headerBar->setGeometry({0, -m_headerHeight, w, m_headerHeight});
+            m_headerBar->setGeometry({0, -barTotalH, w, barTotalH});
         } else {
             m_headerBar->setVisible(true);
-            double targetY = m_panelOffset;
-            double curY = -m_headerHeight + (targetY + m_headerHeight) * m_revealValue;
-            m_headerBar->setGeometry({0, curY, w, m_headerHeight});
+            double curY = -barTotalH * (1.0 - m_revealValue);
+            m_headerBar->setGeometry({0, curY, w, barTotalH});
         }
     }
 
