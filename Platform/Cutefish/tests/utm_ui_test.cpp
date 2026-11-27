@@ -51,8 +51,11 @@ int main(int argc, char** argv)
     driver.setKeyboardFocus(true);
     driver.layout();
 
-    // 1. Verify empty welcome state & offscreen rendering
+    // 1. Verify empty welcome state, Install QEMU button when missing, & offscreen rendering
     UTM_CHECK(driver.shows("welcome:create-vm"));
+    if (manager.host().findQemuSystem(manager.host().hostArchitecture).empty()) {
+        UTM_CHECK(driver.shows("qemu:install-btn"));
+    }
     Image welcomeShot = mainWin.window().grab();
     UTM_CHECK(!welcomeShot.isNull());
     UTM_CHECK(welcomeShot.width() >= 860 && welcomeShot.height() >= 560);

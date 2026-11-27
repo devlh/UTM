@@ -50,6 +50,8 @@ inline void registerUtmGlyphs()
         R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path d="M2 3A1.5 1.5 0 0 1 3.5 1.5H6.3L7.8 3.2H12.5A1.5 1.5 0 0 1 14 4.7V12.5A1.5 1.5 0 0 1 12.5 14H3.5A1.5 1.5 0 0 1 2 12.5V3Z" fill="#000"/></svg>)");
     Icon::registerGlyph("utm-snapshot",
         R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path d="M5.5 2.5L6.5 4H12.5A1.5 1.5 0 0 1 14 5.5V12A1.5 1.5 0 0 1 12.5 13.5H3.5A1.5 1.5 0 0 1 2 12V5.5A1.5 1.5 0 0 1 3.5 4H4.5L5.5 2.5ZM8 6.2A2.6 2.6 0 1 0 8 11.4A2.6 2.6 0 0 0 8 6.2Z" fill="#000"/></svg>)");
+    Icon::registerGlyph("utm-download",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path d="M7.2 2H8.8V8.4L11.1 6.1L12.2 7.2L8 11.4L3.8 7.2L4.9 6.1L7.2 8.4V2ZM2.5 12.4H13.5V14H2.5V12.4Z" fill="#000"/></svg>)");
 }
 
 inline std::string formatBytesSize(uint64_t bytes)

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Unit & Integration Tests for UTM Cutefish Core Backend
 
+#include "qemu_installer.h"
 #include "qemu_system.h"
 #include "qmp_client.h"
 #include "rfb_client.h"
@@ -273,6 +274,11 @@ void testMockQmpAndRfbClients()
 
 int main()
 {
+    auto x86Pkgs = utm::QemuPackageInstaller::packagesForArchitecture("x86_64");
+    UTM_CHECK(x86Pkgs.size() == 3 && x86Pkgs[0] == "qemu-system-x86" && x86Pkgs[2] == "ovmf");
+    auto armPkgs = utm::QemuPackageInstaller::packagesForArchitecture("aarch64");
+    UTM_CHECK(!armPkgs.empty() && armPkgs[0] == "qemu-system-arm");
+
     testPlistAndBundleRoundTrip();
     testQemuCommandBuilder();
     testQcow2CreationAndInspection();

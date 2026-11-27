@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include "qemu_installer.h"
 #include "settings_dialog.h"
 #include "ui_widgets.h"
 #include "vm_display_view.h"
@@ -19,6 +20,7 @@
 #include "ui/layout.h"
 #include "ui/list_view.h"
 #include "ui/menu.h"
+#include "ui/progress_bar.h"
 #include "ui/scroll_view.h"
 #include "ui/search_field.h"
 #include "ui/segmented_control.h"
@@ -56,6 +58,10 @@ private:
     void buildSnapshotsPane(VMInstance* vm);
     void buildLogPane(VMInstance* vm);
     void buildEmptyWelcomePane();
+    void populateQemuEngineRow(ui_ext::SectionCard* card, const std::string& arch);
+    void triggerInstallQemu(const std::string& arch);
+    void handleInstallerUpdate();
+    void showStartErrorOrPromptInstall(VMInstance* vm, const std::string& err);
     void showVmContextMenu(VMInstance* vm, cutefish::ui::PointF windowPos);
     void confirmDeleteMachine(VMInstance* vm);
     void showAbout();
@@ -98,9 +104,16 @@ private:
     cutefish::ui::ScrollView* m_snapshotsScroll = nullptr;
     cutefish::ui::ScrollView* m_logsScroll = nullptr;
 
+    QemuPackageInstaller m_qemuInstaller;
+    bool m_lastInstallerBusy = false;
+    cutefish::ui::Label* m_installStatusLabel = nullptr;
+    cutefish::ui::ProgressBar* m_installProgressBar = nullptr;
+    std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
+
     cutefish::base::Subscription m_listSub;
     cutefish::base::Subscription m_vmStateSub;
     cutefish::base::Subscription m_vmLogSub;
+    cutefish::base::Subscription m_installerSub;
 };
 
 } // namespace utm

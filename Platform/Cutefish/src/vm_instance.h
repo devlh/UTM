@@ -54,6 +54,7 @@ public:
     VMState state() const { return m_state; }
     bool isRunningOrPaused() const { return m_state == VMState::Started || m_state == VMState::Paused || m_state == VMState::Starting; }
     const std::string& lastError() const { return m_lastError; }
+    void clearError();
     const std::string& qemuLog() const { return m_qemuLog; }
     const std::string& serialBuffer() const { return m_serialBuffer; }
     bool usingKvm() const { return m_usingKvm; }

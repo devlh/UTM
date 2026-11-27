@@ -609,9 +609,21 @@ VMManager::VMManager()
 
 VMManager::~VMManager() = default;
 
+void VMInstance::clearError()
+{
+    m_lastError.clear();
+    if (m_state == VMState::Error)
+        setState(VMState::Stopped);
+}
+
 void VMManager::refreshHostInfo()
 {
     m_host = HostInfo::detect();
+    for (auto& vm : m_machines) {
+        if (vm->state() == VMState::Error && !m_host.findQemuSystem(vm->config().system.architecture).empty()) {
+            vm->clearError();
+        }
+    }
 }
 
 void VMManager::setMachinesDirectory(const std::string& dir)

@@ -266,7 +266,7 @@ MainWindow::MainWindow(Application& app, VMManager& manager)
                 if (!vm->isRunningOrPaused()) {
                     std::string err;
                     if (!vm->start(false, &err))
-                        m_toast->show(err, Toast::Long);
+                        showStartErrorOrPromptInstall(vm, err);
                     else
                         openPopoutDisplay(vm);
                 } else {
@@ -348,7 +348,7 @@ MainWindow::MainWindow(Application& app, VMManager& manager)
         } else {
             std::string err;
             if (!m_selected->start(false, &err)) {
-                m_toast->show(err, Toast::Long);
+                showStartErrorOrPromptInstall(m_selected, err);
             } else {
                 m_activeTab = 1;
                 m_paneTabs->setCurrentIndex(1, true);
@@ -428,7 +428,7 @@ MainWindow::MainWindow(Application& app, VMManager& manager)
             return;
         std::string err;
         if (!m_selected->start(false, &err))
-            m_toast->show(err, Toast::Long);
+            showStartErrorOrPromptInstall(m_selected, err);
     };
 
     auto* serWrap = m_paneStack->addChild<Column>();
@@ -462,6 +462,21 @@ MainWindow::MainWindow(Application& app, VMManager& manager)
         applyFilter();
     });
 
+    m_installerSub = m_qemuInstaller.changed.connect([this] {
+        handleInstallerUpdate();
+    });
+    m_qemuInstaller.onFinished = [this](bool success, const std::string& message) {
+        m_manager.refreshHostInfo();
+        m_app.loop().post([this, alive = m_alive, success, message] {
+            if (!*alive)
+                return;
+            if (m_list)
+                m_list->reload();
+            refreshRightPane();
+            m_toast->show(message, success ? Toast::Normal : Toast::Long);
+        });
+    };
+
     rebuildDockMenu();
     applyFilter();
     m_window.show();
@@ -469,6 +484,8 @@ MainWindow::MainWindow(Application& app, VMManager& manager)
 
 MainWindow::~MainWindow()
 {
+    *m_alive = false;
+    m_installerSub = {};
     m_displayWindows.clear();
     m_settings.reset();
     m_wizard.reset();
@@ -634,6 +651,10 @@ void MainWindow::selectMachine(VMInstance* vm)
 
 void MainWindow::refreshRightPane()
 {
+    m_installStatusLabel = nullptr;
+    m_installProgressBar = nullptr;
+    m_lastInstallerBusy = m_qemuInstaller.isInstalling();
+
     bool hasVm = (m_selected != nullptr);
     m_headerBadge->setVisible(hasVm);
     m_paneTabs->setVisible(hasVm);
@@ -731,15 +752,120 @@ void MainWindow::buildEmptyWelcomePane()
         : (h.kvmDevicePresent ? "/dev/kvm present (add user to 'kvm' group)" : "Not available (using QEMU TCG multi-core)");
     hostCard->addChild<ui_ext::FormRow>("KVM Hypervisor", kvmText);
 
-    std::string qemuBin = h.findQemuSystem(h.hostArchitecture);
-    hostCard->addChild<ui_ext::FormRow>(
-        "QEMU Engine",
-        qemuBin.empty() ? ("Not installed yet — run: sudo apt install qemu-system-x86 qemu-utils ovmf") : qemuBin);
+    populateQemuEngineRow(hostCard, h.hostArchitecture);
 
     hostCard->addChild<ui_ext::FormRow>("Audio Integration", "Cutefish / " + h.audioBackend);
     hostCard->addChild<ui_ext::FormRow>("Machines Library", m_manager.machinesDirectory());
 
     m_overviewScroll->setContentView(std::move(content));
+}
+
+void MainWindow::populateQemuEngineRow(ui_ext::SectionCard* card, const std::string& arch)
+{
+    std::string qemuBin = m_manager.host().findQemuSystem(arch);
+    if (!qemuBin.empty()) {
+        auto* row = card->addChild<ui_ext::FormRow>("QEMU Engine (" + arch + ")", qemuBin);
+        auto* readyTag = row->addChild<Label>("Installed");
+        readyTag->setWeight(600);
+        readyTag->setColor(ColorRecipe(accent::green));
+        return;
+    }
+
+    auto pkgs = QemuPackageInstaller::packagesForArchitecture(arch);
+    std::string pkgList;
+    for (size_t i = 0; i < pkgs.size(); ++i) {
+        if (i > 0)
+            pkgList += ", ";
+        pkgList += pkgs[i];
+    }
+
+    if (m_qemuInstaller.isInstalling()) {
+        std::string status = m_qemuInstaller.statusText().empty()
+            ? ("Installing " + pkgList + "…")
+            : m_qemuInstaller.statusText();
+        auto* row = card->addChild<ui_ext::FormRow>("QEMU Engine (" + arch + ")", status);
+        m_installStatusLabel = row->subtitleLabel();
+
+        auto* bar = row->addChild<ProgressBar>();
+        bar->setName("qemu:install-progress");
+        bar->setLayoutHints({.alignment = Alignment::Center, .preferredWidth = 140});
+        int prog = m_qemuInstaller.progressPercent();
+        if (prog < 0) {
+            bar->setIndeterminate(true);
+        } else {
+            bar->setIndeterminate(false);
+            bar->setValue(double(prog) / 100.0);
+        }
+        m_installProgressBar = bar;
+
+        if (m_qemuInstaller.canCancel()) {
+            auto* cancelBtn = row->addChild<Button>("Cancel");
+            cancelBtn->setLayoutHints({.alignment = Alignment::Center});
+            cancelBtn->onClicked = [this] {
+                m_app.loop().post([this, alive = m_alive] {
+                    if (*alive)
+                        m_qemuInstaller.cancel();
+                });
+            };
+        }
+    } else {
+        std::string sub = m_qemuInstaller.lastError().empty()
+            ? ("Not installed yet — packages: " + pkgList)
+            : ("Not installed (" + m_qemuInstaller.lastError() + ") — packages: " + pkgList);
+        auto* row = card->addChild<ui_ext::FormRow>("QEMU Engine (" + arch + ")", sub);
+
+        auto* installBtn = row->addChild<ui_ext::ActionPillButton>("utm-download", "Install QEMU", true);
+        installBtn->setName("qemu:install-btn");
+        installBtn->setLayoutHints({.alignment = Alignment::Center});
+        installBtn->onClicked = [this, arch] { triggerInstallQemu(arch); };
+    }
+}
+
+void MainWindow::triggerInstallQemu(const std::string& arch)
+{
+    m_app.loop().post([this, alive = m_alive, arch] {
+        if (!*alive)
+            return;
+        m_qemuInstaller.installForArchitecture(arch);
+    });
+}
+
+void MainWindow::handleInstallerUpdate()
+{
+    bool nowBusy = m_qemuInstaller.isInstalling();
+    if (nowBusy != m_lastInstallerBusy) {
+        m_app.loop().post([this, alive = m_alive] {
+            if (*alive)
+                refreshRightPane();
+        });
+        return;
+    }
+
+    if (nowBusy) {
+        if (m_installStatusLabel && !m_qemuInstaller.statusText().empty())
+            m_installStatusLabel->setText(m_qemuInstaller.statusText());
+        if (m_installProgressBar) {
+            int prog = m_qemuInstaller.progressPercent();
+            if (prog < 0) {
+                m_installProgressBar->setIndeterminate(true);
+            } else {
+                m_installProgressBar->setIndeterminate(false);
+                m_installProgressBar->setValue(double(prog) / 100.0);
+            }
+        }
+    }
+}
+
+void MainWindow::showStartErrorOrPromptInstall(VMInstance* vm, const std::string& err)
+{
+    if (vm && m_manager.host().findQemuSystem(vm->config().system.architecture).empty()) {
+        std::string arch = vm->config().system.architecture;
+        m_toast->show("QEMU (" + arch + ") is not installed.", Toast::Long, "Install QEMU",
+                      [this, arch] { triggerInstallQemu(arch); });
+        refreshRightPane();
+        return;
+    }
+    m_toast->show(err, Toast::Long);
 }
 
 void MainWindow::buildOverviewPane(VMInstance* vm)
@@ -788,6 +914,12 @@ void MainWindow::buildOverviewPane(VMInstance* vm)
     cfgBtn->setName("overview:settings-btn");
     cfgBtn->setLayoutHints({.alignment = Alignment::Center});
     cfgBtn->onClicked = [this] { openSettingsForSelected(); };
+
+    // Prompt one-click QEMU installation if missing for this VM's architecture
+    if (m_manager.host().findQemuSystem(cfg.system.architecture).empty()) {
+        auto* qemuCard = content->addChild<ui_ext::SectionCard>();
+        populateQemuEngineRow(qemuCard, cfg.system.architecture);
+    }
 
     // Error banner if QEMU failed
     if (vm->state() == VMState::Error && !vm->lastError().empty()) {
