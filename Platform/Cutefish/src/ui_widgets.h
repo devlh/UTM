@@ -17,10 +17,28 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <functional>
 #include <string>
 
 namespace utm::ui_ext {
+
+inline bool isSpanishLocale()
+{
+    for (const char* var : {"LC_ALL", "LC_MESSAGES", "LANGUAGE", "LANG"}) {
+        const char* val = std::getenv(var);
+        if (val && *val) {
+            return std::strncmp(val, "es", 2) == 0;
+        }
+    }
+    return false;
+}
+
+inline std::string tr(const char* en, const char* es)
+{
+    return isSpanishLocale() ? std::string(es) : std::string(en);
+}
 
 inline void registerUtmGlyphs()
 {
@@ -54,6 +72,28 @@ inline void registerUtmGlyphs()
         R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path d="M5.5 2.5L6.5 4H12.5A1.5 1.5 0 0 1 14 5.5V12A1.5 1.5 0 0 1 12.5 13.5H3.5A1.5 1.5 0 0 1 2 12V5.5A1.5 1.5 0 0 1 3.5 4H4.5L5.5 2.5ZM8 6.2A2.6 2.6 0 1 0 8 11.4A2.6 2.6 0 0 0 8 6.2Z" fill="#000"/></svg>)");
     Icon::registerGlyph("utm-download",
         R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path d="M7.2 2H8.8V8.4L11.1 6.1L12.2 7.2L8 11.4L3.8 7.2L4.9 6.1L7.2 8.4V2ZM2.5 12.4H13.5V14H2.5V12.4Z" fill="#000"/></svg>)");
+
+    // macOS UTM toolbar outline glyphs (for HeaderButtonGroup segments)
+    Icon::registerGlyph("utm-mac-power",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path d="M8 1.8V7.6" stroke="#000" stroke-width="1.45" stroke-linecap="round"/><path d="M4.6 3.7A5.4 5.4 0 1 0 11.4 3.7" fill="none" stroke="#000" stroke-width="1.45" stroke-linecap="round"/></svg>)");
+    Icon::registerGlyph("utm-mac-pause",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><rect x="4.6" y="3.2" width="2.1" height="9.6" rx="0.8" fill="#000"/><rect x="9.3" y="3.2" width="2.1" height="9.6" rx="0.8" fill="#000"/></svg>)");
+    Icon::registerGlyph("utm-mac-play",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path d="M5.0 3.3L12.2 8.0L5.0 12.7V3.3Z" fill="none" stroke="#000" stroke-width="1.4" stroke-linejoin="round"/></svg>)");
+    Icon::registerGlyph("utm-mac-restart",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path d="M10.8 3.2L4.2 8.0L10.8 12.8V3.2Z" fill="none" stroke="#000" stroke-width="1.35" stroke-linejoin="round"/></svg>)");
+    Icon::registerGlyph("utm-mac-capture",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path d="M7.5 1.6V3.5M3.3 3.3L4.7 4.7M1.6 7.5H3.5M3.3 11.7L4.7 10.3M11.7 3.3L10.3 4.7" stroke="#000" stroke-width="1.3" stroke-linecap="round"/><path d="M7.4 7.2L13.8 9.6L10.9 10.9L9.6 13.8L7.4 7.2Z" fill="#000"/></svg>)");
+    Icon::registerGlyph("utm-mac-resize",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path d="M3.2 7.2V3.2H7.2M12.8 8.8V12.8H8.8M3.5 3.5L12.5 12.5" fill="none" stroke="#000" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/></svg>)");
+    Icon::registerGlyph("utm-mac-usb",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><rect x="6.0" y="2.0" width="4.0" height="2.4" rx="0.5" fill="none" stroke="#000" stroke-width="1.2"/><rect x="5.2" y="4.4" width="5.6" height="5.4" rx="1.0" fill="#000"/><path d="M8 9.8V14.2" stroke="#000" stroke-width="1.5" stroke-linecap="round"/></svg>)");
+    Icon::registerGlyph("utm-mac-disc",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><circle cx="8" cy="8" r="5.7" fill="none" stroke="#000" stroke-width="1.35"/><circle cx="8" cy="8" r="1.8" fill="none" stroke="#000" stroke-width="1.2"/><path d="M5.2 5.2L6.6 6.6M9.4 9.4L10.8 10.8" stroke="#000" stroke-width="1.1" stroke-linecap="round"/></svg>)");
+    Icon::registerGlyph("utm-mac-folder",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path d="M2.2 4.2A1.3 1.3 0 0 1 3.5 2.9H6.2L7.5 4.4H12.5A1.3 1.3 0 0 1 13.8 5.7V11.8A1.3 1.3 0 0 1 12.5 13.1H3.5A1.3 1.3 0 0 1 2.2 11.8V4.2Z" fill="none" stroke="#000" stroke-width="1.35"/><circle cx="12.2" cy="4.4" r="2.0" fill="#000"/></svg>)");
+    Icon::registerGlyph("utm-mac-windows",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><rect x="2.2" y="4.6" width="8.2" height="7.4" rx="1.3" fill="none" stroke="#000" stroke-width="1.3"/><path d="M5.6 4.6V3.5A1.3 1.3 0 0 1 6.9 2.2H12.5A1.3 1.3 0 0 1 13.8 3.5V9.1A1.3 1.3 0 0 1 12.5 10.4H10.4" fill="none" stroke="#000" stroke-width="1.3"/></svg>)");
 }
 
 inline std::string formatBytesSize(uint64_t bytes)
@@ -438,6 +478,16 @@ public:
         requestPaint();
     }
 
+    void setBarHeight(double barHeight)
+    {
+        if (m_barHeight == barHeight)
+            return;
+        m_barHeight = barHeight;
+        requestLayout();
+        requestPaint();
+    }
+
+    double barHeight() const { return m_barHeight; }
     double topInset() const { return m_topInset; }
     double totalHeight() const { return m_topInset + m_barHeight; }
 
@@ -457,16 +507,23 @@ protected:
             return;
         using namespace cutefish::ui;
         const Theme& theme = Theme::current();
-        Color solidBg = theme.darkMode
-            ? theme.secondBackground.withAlpha(0.98)
-            : theme.background.withAlpha(0.98);
-        painter.fillRect(localRect(), solidBg);
+        if (m_topInset > 0) {
+            // macOS-style solid menu bar strip above the window toolbar
+            Color menuStrip = theme.darkMode
+                ? Color::rgb(0x141519)
+                : Color::rgb(0xDFE2E7);
+            painter.fillRect({0, 0, geometry().width, m_topInset}, menuStrip);
+        }
+        Color toolbarBg = theme.darkMode
+            ? Color::rgb(0x26282E)
+            : Color::rgb(0xECECEE);
+        painter.fillRect({0, m_topInset, geometry().width, std::max(0.0, geometry().height - m_topInset)}, toolbarBg);
         if (m_topInset > 0) {
             painter.drawHorizontalLine(0, m_topInset, geometry().width,
-                                       theme.text.withAlpha(0.08));
+                                       theme.text.withAlpha(0.12));
         }
         painter.drawHorizontalLine(0, geometry().height - 1, geometry().width,
-                                   theme.text.withAlpha(0.14));
+                                   theme.text.withAlpha(0.16));
     }
 
 private:
@@ -520,7 +577,7 @@ public:
                     m_headerBar->setTopInset(m_panelOffset);
                     m_win->setFullScreenBars(offset + static_cast<int>(m_headerHeight), false);
                     animateReveal(1.0, durationMs);
-                } else {
+                } else if (!m_holdReveal) {
                     m_win->setFullScreenBars(static_cast<int>(m_headerHeight), false);
                     animateReveal(0.0, durationMs);
                 }
@@ -547,6 +604,29 @@ public:
 
     bool isFullScreenMode() const { return m_fullScreen; }
     bool isHeaderRevealed() const { return !m_fullScreen || m_revealValue > 0.01; }
+
+    void setHeaderHeight(double height)
+    {
+        if (m_headerHeight == height)
+            return;
+        m_headerHeight = height;
+        m_headerBar->setBarHeight(height);
+        if (m_win) {
+            int bars = static_cast<int>(m_headerHeight) +
+                       (m_fullScreen && m_revealValue > 0.5 ? static_cast<int>(m_panelOffset) : 0);
+            m_win->setFullScreenBars(bars, false);
+        }
+        requestLayout();
+        requestPaint();
+    }
+
+    // Holds the fullscreen toolbar open while a toolbar popup menu is active.
+    void setHoldReveal(bool hold)
+    {
+        m_holdReveal = hold;
+        if (m_fullScreen && hold && m_animTo < 0.5)
+            animateReveal(1.0, 120);
+    }
 
     void setRevealedManual(bool reveal, int durationMs = 180)
     {
@@ -589,7 +669,7 @@ protected:
         // Fallback top-edge reveal when running in headless tests or non-Cutefish Wayland compositors
         if (ev.position.y <= 3.0 && m_animTo < 0.5) {
             animateReveal(1.0, 160);
-        } else if (ev.position.y > (m_panelOffset + m_headerHeight + 14.0) && m_animTo > 0.5) {
+        } else if (!m_holdReveal && ev.position.y > (m_panelOffset + m_headerHeight + 14.0) && m_animTo > 0.5) {
             animateReveal(0.0, 160);
         }
     }
@@ -618,6 +698,7 @@ private:
     double m_headerHeight = 46;
     bool m_fullScreen = false;
     bool m_compositorManaged = false;
+    bool m_holdReveal = false;
     double m_panelOffset = 0;
     double m_revealValue = 1.0;
     double m_animFrom = 1.0;

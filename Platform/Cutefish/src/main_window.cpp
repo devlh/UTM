@@ -318,9 +318,43 @@ MainWindow::MainWindow(Application& app, VMManager& manager)
     m_mainHeader->setButtonMargin(0);
     m_mainHeader->setLayoutHints({.fillWidth = true, .preferredHeight = 46});
 
-    auto* hbar = m_mainHeader->setContent<Row>();
+    auto* headerSwitch = m_mainHeader->setContent<Row>();
+    headerSwitch->setSpacing(0);
+    headerSwitch->setMargins({0, 0, 0, 0});
+
+    auto* hbar = headerSwitch->addChild<Row>();
+    m_libraryHeaderRow = hbar;
     hbar->setSpacing(6);
     hbar->setMargins({16, 0, 12, 0});
+    hbar->setLayoutHints({.fillWidth = true, .fillHeight = true});
+
+    m_fsVmToolbar = headerSwitch->addChild<MacVMToolbar>(&m_window, m_toast.get());
+    m_fsVmToolbar->setVisible(false);
+    m_fsVmToolbar->onStartRequested = [this] {
+        if (!m_selected)
+            return;
+        std::string err;
+        if (!m_selected->start(false, &err))
+            showStartErrorOrPromptInstall(m_selected, err);
+    };
+    m_fsVmToolbar->onToggleFullScreen = [this] {
+        m_window.setFullScreen(!m_window.states().fullScreen);
+    };
+    m_fsVmToolbar->onShowLibrary = [this] {
+        if (m_window.states().fullScreen)
+            m_window.setFullScreen(false);
+        m_activeTab = 0;
+        if (m_paneTabs)
+            m_paneTabs->setCurrentIndex(0, false);
+        refreshRightPane();
+    };
+    m_fsVmToolbar->onShowSerial = [this] {
+        m_activeTab = 2;
+        if (m_paneTabs)
+            m_paneTabs->setCurrentIndex(2, false);
+        refreshRightPane();
+    };
+    m_fsVmToolbar->onOpenSettings = [this] { openSettingsForSelected(); };
 
     m_headerTitle = hbar->addChild<Label>("UTM");
     m_headerTitle->setName("header:title");
@@ -367,6 +401,7 @@ MainWindow::MainWindow(Application& app, VMManager& manager)
                 m_activeTab = 1;
                 m_paneTabs->setCurrentIndex(1, true);
                 refreshRightPane();
+                openPopoutDisplay(m_selected);
             }
         }
     };
@@ -463,6 +498,13 @@ MainWindow::MainWindow(Application& app, VMManager& manager)
     auto* rightShell = new ui_ext::FullScreenShellView(
         &m_window, std::move(mainHeader), std::move(paneStack), 46);
     m_rightShell = rightShell;
+    if (m_fsVmToolbar) {
+        m_fsVmToolbar->setDisplayView(m_embeddedDisplay);
+        m_fsVmToolbar->onPopupOpenChanged = [this](bool open) {
+            if (m_rightShell)
+                m_rightShell->setHoldReveal(open);
+        };
+    }
 
     auto splitView = std::make_unique<SplitWorkspaceView>(sidebar, rightShell, 270);
     SplitWorkspaceView* splitPtr = splitView.get();
@@ -535,27 +577,44 @@ void MainWindow::setupMenus()
 {
     auto* appMenu = m_mainMenu.addSubmenu("UTM");
     appMenu->setRole(MenuRole::Application);
-    appMenu->addItem("About UTM", [this] { showAbout(); });
+    appMenu->addItem(ui_ext::tr("About UTM", "Acerca de UTM"), [this] { showAbout(); });
     appMenu->addSeparator();
-    appMenu->addItem("Quit UTM", [this] { m_app.quit(); }, "Ctrl+Q");
+    appMenu->addItem(ui_ext::tr("Settings…", "Ajustes…"), [this] { openSettingsForSelected(); }, "Ctrl+,");
+    appMenu->addSeparator();
+    appMenu->addItem(ui_ext::tr("Hide UTM", "Ocultar UTM"), [this] { m_window.hideApplication(); });
+    appMenu->addItem(ui_ext::tr("Quit UTM", "Salir de UTM"), [this] { m_app.quit(); }, "Ctrl+Q");
 
-    auto* fileMenu = m_mainMenu.addSubmenu("File");
-    fileMenu->addItem("New Virtual Machine…", [this] { openNewVmWizard(); }, "Ctrl+N");
-    fileMenu->addItem("Import .utm Bundle…", [this] { openImportDialog(); }, "Ctrl+O");
+    auto* fileMenu = m_mainMenu.addSubmenu(ui_ext::tr("File", "Archivo"));
+    fileMenu->addItem(ui_ext::tr("New Virtual Machine…", "Nueva máquina virtual…"), [this] { openNewVmWizard(); }, "Ctrl+N");
+    fileMenu->addItem(ui_ext::tr("Import .utm Bundle…", "Importar paquete .utm…"), [this] { openImportDialog(); }, "Ctrl+O");
     fileMenu->addSeparator();
-    fileMenu->addItem("Clone Selected Machine", [this] {
+    fileMenu->addItem(ui_ext::tr("Clone Selected Machine", "Clonar máquina seleccionada"), [this] {
         if (m_selected) {
             if (auto* c = m_manager.cloneMachine(m_selected))
                 selectMachine(c);
         }
     });
-    fileMenu->addItem("Delete Selected Machine…", [this] {
+    fileMenu->addItem(ui_ext::tr("Delete Selected Machine…", "Eliminar máquina seleccionada…"), [this] {
         if (m_selected)
             confirmDeleteMachine(m_selected);
     });
 
-    auto* vmMenu = m_mainMenu.addSubmenu("Machine");
-    vmMenu->addItem("Start / Resume", [this] {
+    auto* editMenu = m_mainMenu.addSubmenu(ui_ext::tr("Edit", "Edición"));
+    editMenu->addItem(ui_ext::tr("Paste Clipboard to Guest", "Pegar portapapeles en invitado"), [this] {
+        Clipboard::requestText([this](std::string text) {
+            if (m_selected && !text.empty())
+                m_selected->displayClient().sendClientCutText(text);
+        });
+    });
+    editMenu->addItem(ui_ext::tr("Copy QEMU Launch Command", "Copiar comando de lanzamiento QEMU"), [this] {
+        if (m_selected) {
+            Clipboard::setText(m_selected->previewLaunchPlan().fullCommandLine());
+            m_toast->show(ui_ext::tr("Copied QEMU command to clipboard", "Comando QEMU copiado al portapapeles"), Toast::Short);
+        }
+    });
+
+    auto* vmMenu = m_mainMenu.addSubmenu(ui_ext::tr("Virtual Machine", "Máquina Virtual"));
+    vmMenu->addItem(ui_ext::tr("Start / Resume", "Iniciar / Reanudar"), [this] {
         if (!m_selected)
             return;
         if (m_selected->state() == VMState::Paused) {
@@ -563,50 +622,74 @@ void MainWindow::setupMenus()
         } else if (!m_selected->isRunningOrPaused()) {
             std::string err;
             if (!m_selected->start(false, &err))
-                m_toast->show(err, Toast::Long);
+                showStartErrorOrPromptInstall(m_selected, err);
+            else
+                openPopoutDisplay(m_selected);
         }
     }, "Ctrl+R");
-    vmMenu->addItem("Start in Disposable Mode", [this] {
+    vmMenu->addItem(ui_ext::tr("Start in Disposable Mode", "Iniciar en modo desechable"), [this] {
         if (m_selected && !m_selected->isRunningOrPaused()) {
             std::string err;
             if (!m_selected->start(true, &err))
-                m_toast->show(err, Toast::Long);
-            else
-                m_toast->show("Started in Disposable Mode (-snapshot)", Toast::Normal);
+                showStartErrorOrPromptInstall(m_selected, err);
+            else {
+                openPopoutDisplay(m_selected);
+                m_toast->show(ui_ext::tr("Started in Disposable Mode (-snapshot)", "Iniciada en modo desechable (-snapshot)"), Toast::Normal);
+            }
         }
     });
-    vmMenu->addItem("Pause", [this] {
+    vmMenu->addItem(ui_ext::tr("Pause", "Pausar"), [this] {
         if (m_selected)
             m_selected->pause();
     });
-    vmMenu->addItem("Restart Guest", [this] {
+    vmMenu->addItem(ui_ext::tr("Restart…", "Reiniciar…"), [this] {
         if (m_selected)
             m_selected->restart();
     });
-    vmMenu->addItem("Request Guest Shutdown (ACPI)", [this] {
+    vmMenu->addItem(ui_ext::tr("Request Power Down", "Solicitar apagado"), [this] {
         if (m_selected)
             m_selected->requestPowerDown();
     });
-    vmMenu->addItem("Force Stop", [this] {
+    vmMenu->addItem(ui_ext::tr("Force Shut Down", "Forzar apagado"), [this] {
         if (m_selected)
             m_selected->forceStop();
     });
     vmMenu->addSeparator();
-    vmMenu->addItem("Open Display Window", [this] {
+    vmMenu->addItem(ui_ext::tr("Send Ctrl+Alt+Del", "Enviar Ctrl+Alt+Supr"), [this] {
+        if (m_selected)
+            m_selected->sendCtrlAltDel();
+    });
+
+    auto* viewMenu = m_mainMenu.addSubmenu(ui_ext::tr("View", "Visualización"));
+    viewMenu->addItem(ui_ext::tr("Enter / Exit Full Screen", "Entrar / Salir de pantalla completa"), [this] {
+        m_window.setFullScreen(!m_window.states().fullScreen);
+    }, "Ctrl+Alt+F");
+    viewMenu->addSeparator();
+    viewMenu->addItem(ui_ext::tr("Fit to Window", "Ajustar a la ventana"), [this] {
+        if (m_embeddedDisplay)
+            m_embeddedDisplay->setScalingMode(DisplayScalingMode::FitWindow);
+    });
+    viewMenu->addItem(ui_ext::tr("Actual Size (1:1)", "Tamaño real (1:1)"), [this] {
+        if (m_embeddedDisplay)
+            m_embeddedDisplay->setScalingMode(DisplayScalingMode::ActualSize);
+    });
+
+    auto* winMenu = m_mainMenu.addSubmenu(ui_ext::tr("Window", "Ventana"));
+    winMenu->setRole(MenuRole::Windows);
+    winMenu->addItem(ui_ext::tr("Minimize", "Minimizar"), [this] { m_window.minimize(); }, "Ctrl+M");
+    winMenu->addItem(ui_ext::tr("Zoom", "Zoom"), [this] { m_window.setMaximized(!m_window.states().maximized); });
+    winMenu->addSeparator();
+    winMenu->addItem(ui_ext::tr("Open Display Window", "Abrir ventana de pantalla"), [this] {
         if (m_selected)
             openPopoutDisplay(m_selected);
     });
-    vmMenu->addItem("Toggle Full Screen", [this] {
-        m_window.setFullScreen(!m_window.states().fullScreen);
-    }, "Ctrl+Alt+F");
-    vmMenu->addItem("Settings…", [this] { openSettingsForSelected(); }, "Ctrl+,");
 
-    auto* helpMenu = m_mainMenu.addSubmenu("Help");
+    auto* helpMenu = m_mainMenu.addSubmenu(ui_ext::tr("Help", "Ayuda"));
     helpMenu->setRole(MenuRole::Help);
-    helpMenu->addItem("UTM Documentation", [] {
+    helpMenu->addItem(ui_ext::tr("UTM Documentation", "Documentación de UTM"), [] {
         cutefish::base::Process::startDetached("xdg-open", {"https://docs.getutm.app"});
     });
-    helpMenu->addItem("About UTM", [this] { showAbout(); });
+    helpMenu->addItem(ui_ext::tr("About UTM", "Acerca de UTM"), [this] { showAbout(); });
 
     m_app.setMainMenu(&m_mainMenu);
     m_app.setDockMenu(&m_dockMenu);
@@ -678,6 +761,8 @@ void MainWindow::selectMachine(VMInstance* vm)
 
     if (m_embeddedDisplay)
         m_embeddedDisplay->setVirtualMachine(m_selected);
+    if (m_fsVmToolbar)
+        m_fsVmToolbar->setVirtualMachine(m_selected);
     if (m_serialConsole)
         m_serialConsole->setVirtualMachine(m_selected);
     if (m_list)
@@ -691,12 +776,21 @@ void MainWindow::applyFullScreenState(bool fullScreen)
     if (m_setSidebarCollapsed)
         m_setSidebarCollapsed(fullScreen);
 
+    if (m_libraryHeaderRow)
+        m_libraryHeaderRow->setVisible(!fullScreen);
+    if (m_fsVmToolbar) {
+        m_fsVmToolbar->setVisible(fullScreen);
+        m_fsVmToolbar->setFullScreenActive(fullScreen);
+        m_fsVmToolbar->refresh();
+    }
+
     if (m_mainHeader) {
         m_mainHeader->setCloseVisible(fullScreen);
         m_mainHeader->setMinimizeVisible(fullScreen);
         m_mainHeader->setMinimizeEnabled(!fullScreen);
         m_mainHeader->setMaximizeVisible(fullScreen);
         m_mainHeader->setButtonMargin(fullScreen ? 10 : 0);
+        m_mainHeader->setLayoutHints({.fillWidth = true, .preferredHeight = fullScreen ? 38.0 : 46.0});
     }
 
     if (m_dispWrap)
@@ -712,8 +806,10 @@ void MainWindow::applyFullScreenState(bool fullScreen)
         refreshRightPane();
     }
 
-    if (m_rightShell)
+    if (m_rightShell) {
+        m_rightShell->setHeaderHeight(fullScreen ? 38.0 : 46.0);
         m_rightShell->setFullScreenMode(fullScreen);
+    }
 }
 
 void MainWindow::setFullScreenHeaderRevealedForTest(bool revealed)
@@ -1248,24 +1344,49 @@ void MainWindow::openSettingsForSelected()
     m_settings->show();
 }
 
-void MainWindow::openPopoutDisplay(VMInstance* vm)
+VMDisplayWindow* MainWindow::openPopoutDisplay(VMInstance* vm)
 {
     if (!vm)
-        return;
+        return nullptr;
     const std::string& uuid = vm->config().information.uuid;
     auto it = m_displayWindows.find(uuid);
     if (it != m_displayWindows.end()) {
         it->second->showAndActivate();
-        return;
+        return it->second.get();
     }
     auto win = std::make_unique<VMDisplayWindow>(vm);
+    VMDisplayWindow* raw = win.get();
     win->onClosed = [this, uuid] {
         m_app.loop().post([this, uuid] {
             m_displayWindows.erase(uuid);
         });
     };
+    win->onShowLibraryRequested = [this] {
+        m_window.show();
+        m_window.activate();
+    };
+    win->onOpenSettingsRequested = [this, vm] {
+        selectMachine(vm);
+        m_window.show();
+        m_window.activate();
+        openSettingsForSelected();
+    };
+    win->onNewVmRequested = [this] {
+        m_window.show();
+        m_window.activate();
+        openNewVmWizard();
+    };
+    win->onImportVmRequested = [this] {
+        m_window.show();
+        m_window.activate();
+        openImportDialog();
+    };
+    win->onQuitAppRequested = [this] {
+        m_app.quit();
+    };
     win->showAndActivate();
     m_displayWindows[uuid] = std::move(win);
+    return raw;
 }
 
 void MainWindow::showVmContextMenu(VMInstance* vm, PointF windowPos)

@@ -147,10 +147,14 @@ int main(int argc, char** argv)
     if (!shotDir.empty())
         mainWin.window().grab().savePng(shotDir + "/05-fullscreen.png");
 
-    // Verify top-edge reveal shows floating frosted-glass header without shrinking display:canvas
+    // Verify top-edge reveal shows macOS-style segmented capsule toolbar without shrinking display:canvas
     mainWin.setFullScreenHeaderRevealedForTest(true);
     driver.layout();
     UTM_CHECK(driver.shows("shell:header-bar"));
+    UTM_CHECK(driver.shows("vmbar:power-group"));
+    UTM_CHECK(driver.shows("vmbar:tools-group"));
+    UTM_CHECK(driver.text("vmbar:title") == "Cutefish OS");
+    UTM_CHECK(!driver.shows("header:tabs"));
     RectF fsCanvasRevealed = driver.frame("display:canvas");
     UTM_CHECK(fsCanvasRevealed.x == 0 && fsCanvasRevealed.y == 0);
     UTM_CHECK(fsCanvasRevealed.width == mainWin.window().size().width);
@@ -158,11 +162,43 @@ int main(int argc, char** argv)
     if (!shotDir.empty())
         mainWin.window().grab().savePng(shotDir + "/06-fullscreen-revealed.png");
 
-    // Exiting fullscreen restores sidebar and header bar cleanly
+    // Exiting fullscreen restores sidebar and library header bar cleanly
     mainWin.applyFullScreenState(false);
     driver.layout();
     UTM_CHECK(driver.shows("sidebar:list"));
     UTM_CHECK(driver.shows("shell:header-bar"));
+    UTM_CHECK(driver.shows("header:tabs"));
+    UTM_CHECK(!driver.shows("vmbar:tools-group"));
+
+    // 7. Verify dedicated macOS-style VMDisplayWindow (compact 38px capsule toolbar + fullscreen reveal)
+    utm::VMDisplayWindow* dispWin = mainWin.openPopoutDisplay(created);
+    UTM_CHECK(dispWin != nullptr && dispWin->window() != nullptr);
+    TestDriver dispDriver(*dispWin->window(), [&](const std::string& msg) {
+        driverError = msg;
+        std::cerr << "[DisplayWindow TestDriver failure] " << msg << "\n";
+    });
+    dispDriver.setActive(true);
+    dispDriver.layout();
+    UTM_CHECK(dispDriver.shows("vmbar:power-group"));
+    UTM_CHECK(dispDriver.shows("vmbar:tools-group"));
+    UTM_CHECK(dispDriver.shows("vmbar:capture"));
+    UTM_CHECK(dispDriver.shows("vmbar:resize"));
+    UTM_CHECK(dispDriver.shows("vmbar:usb"));
+    UTM_CHECK(dispDriver.shows("vmbar:drives"));
+    UTM_CHECK(dispDriver.shows("vmbar:shared-folder"));
+    UTM_CHECK(dispDriver.shows("vmbar:windows"));
+    UTM_CHECK(dispDriver.text("vmbar:title") == "Cutefish OS");
+    if (!shotDir.empty())
+        dispWin->window()->grab().savePng(shotDir + "/07-display-window.png");
+
+    dispWin->applyFullScreenState(true);
+    dispWin->setFullScreenHeaderRevealedForTest(true);
+    dispDriver.layout();
+    UTM_CHECK(dispDriver.shows("vmbar:power-group"));
+    UTM_CHECK(dispDriver.shows("vmbar:tools-group"));
+    if (!shotDir.empty())
+        dispWin->window()->grab().savePng(shotDir + "/08-display-fullscreen-revealed.png");
+
     UTM_CHECK(driverError.empty());
 
     fs::remove_all(testMachinesDir);

@@ -46,7 +46,7 @@ public:
     void openNewVmWizard();
     void openImportDialog();
     void openSettingsForSelected();
-    void openPopoutDisplay(VMInstance* vm);
+    VMDisplayWindow* openPopoutDisplay(VMInstance* vm);
     void selectMachine(VMInstance* vm);
     void applyFullScreenState(bool fullScreen);
     void setFullScreenHeaderRevealedForTest(bool revealed);
@@ -90,6 +90,8 @@ private:
 
     cutefish::ui::View* m_sidebar = nullptr;
     cutefish::ui::WindowHeader* m_mainHeader = nullptr;
+    cutefish::ui::Row* m_libraryHeaderRow = nullptr;
+    MacVMToolbar* m_fsVmToolbar = nullptr;
     ui_ext::FullScreenShellView* m_rightShell = nullptr;
     cutefish::ui::Column* m_dispWrap = nullptr;
     std::function<void(bool)> m_setSidebarCollapsed;
