@@ -100,15 +100,19 @@ int main(int argc, char** argv)
     if (!shotDir.empty())
         mainWin.window().grab().savePng(shotDir + "/03-overview.png");
 
-    // 4. Switch across tabs (Overview -> Display -> Serial -> Snapshots -> Logs -> Overview)
-    for (size_t tab = 1; tab <= 4; ++tab) {
-        UTM_CHECK(driver.chooseSegment("header:tabs", tab));
+    // 4. Switch across macOS VMDetailsView sections (Details -> Snapshots -> Console -> Details)
+    UTM_CHECK(driver.shows("details:monitor"));
+    UTM_CHECK(driver.shows("header:manage-group"));
+    UTM_CHECK(driver.shows("header:run-edit-group"));
+    for (size_t tab = 1; tab <= 2; ++tab) {
+        UTM_CHECK(driver.chooseSegment("details:tabs", tab));
+        UTM_CHECK(TestDriver::waitFor([&] { return true; }, std::chrono::milliseconds(50)));
         driver.layout();
     }
-    UTM_CHECK(driver.chooseSegment("header:tabs", 0));
+    UTM_CHECK(driver.chooseSegment("details:tabs", 0));
     driver.layout();
 
-    // 5. Open VM Settings Dialog, switch tabs, and save updated configuration
+    // 5. Open macOS-style Sidebar VM Settings Dialog, switch sidebar sections, and save
     UTM_CHECK(driver.click("header:settings-btn"));
     Window* settingsWin = driver.dialog();
     UTM_CHECK(settingsWin != nullptr);
@@ -122,8 +126,8 @@ int main(int argc, char** argv)
     if (!shotDir.empty())
         settingsWin->grab().savePng(shotDir + "/04-settings.png");
 
-    for (size_t stTab = 1; stTab <= 5; ++stTab) {
-        UTM_CHECK(settingsDriver.chooseSegment("settings:tabs", stTab));
+    for (int stNav = 1; stNav <= 5; ++stNav) {
+        UTM_CHECK(settingsDriver.click("settings:nav-" + std::to_string(stNav)));
         settingsDriver.layout();
     }
     UTM_CHECK(settingsDriver.click("settings:save"));
@@ -154,7 +158,7 @@ int main(int argc, char** argv)
     UTM_CHECK(driver.shows("vmbar:power-group"));
     UTM_CHECK(driver.shows("vmbar:tools-group"));
     UTM_CHECK(driver.text("vmbar:title") == "Cutefish OS");
-    UTM_CHECK(!driver.shows("header:tabs"));
+    UTM_CHECK(!driver.shows("header:run-edit-group"));
     RectF fsCanvasRevealed = driver.frame("display:canvas");
     UTM_CHECK(fsCanvasRevealed.x == 0 && fsCanvasRevealed.y == 0);
     UTM_CHECK(fsCanvasRevealed.width == mainWin.window().size().width);
@@ -167,7 +171,8 @@ int main(int argc, char** argv)
     driver.layout();
     UTM_CHECK(driver.shows("sidebar:list"));
     UTM_CHECK(driver.shows("shell:header-bar"));
-    UTM_CHECK(driver.shows("header:tabs"));
+    UTM_CHECK(driver.shows("details:monitor"));
+    UTM_CHECK(driver.shows("header:run-edit-group"));
     UTM_CHECK(!driver.shows("vmbar:tools-group"));
 
     // 7. Verify dedicated macOS-style VMDisplayWindow (compact 38px capsule toolbar + fullscreen reveal)

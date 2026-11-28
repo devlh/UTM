@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Native Cutefish OS port of UTM - Main Application Window
+// Native Cutefish OS port of UTM - Main Application Window (macOS UTM Layout)
 
 #include "main_window.h"
 
@@ -15,7 +15,6 @@
 #include "ui/window_header.h"
 
 #include <algorithm>
-#include <cctype>
 #include <filesystem>
 
 namespace fs = std::filesystem;
@@ -25,13 +24,6 @@ namespace utm {
 
 namespace {
 
-std::string lowerAscii(std::string s)
-{
-    for (char& c : s)
-        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-    return s;
-}
-
 class SidebarContainer : public Column
 {
 protected:
@@ -39,20 +31,97 @@ protected:
     {
         const Theme& theme = Theme::current();
         Color bg = theme.darkMode
-            ? theme.secondBackground.withAlpha(0.50)
-            : theme.secondBackground.withAlpha(0.70);
+            ? Color::rgb(0x212329)
+            : Color::rgb(0xF3F4F6);
         painter.fillRect(localRect(), bg);
         painter.drawVerticalLine(geometry().width - 1, 0, geometry().height,
-                                 theme.text.withAlpha(0.08));
+                                 theme.text.withAlpha(0.09));
     }
 };
 
+// Circular quick-run button inside each sidebar VM card (matches macOS VMCardView play.circle.fill)
+class SidebarRunCircleButton : public View
+{
+public:
+    SidebarRunCircleButton()
+    {
+        setTracksHover(true);
+    }
+
+    void setState(VMState st)
+    {
+        if (m_state == st)
+            return;
+        m_state = st;
+        requestPaint();
+    }
+
+    SizeF sizeHint() const override { return {26, 26}; }
+    bool acceptsPointer() const override { return true; }
+
+    std::function<void()> onClicked;
+
+protected:
+    void hoverChanged() override { requestPaint(); }
+    void pointerPress(const PointerEvent& ev) override
+    {
+        if (ev.button == MouseButton::Left) {
+            m_pressed = true;
+            requestPaint();
+        }
+    }
+    void pointerRelease(const PointerEvent& ev) override
+    {
+        bool was = m_pressed;
+        m_pressed = false;
+        requestPaint();
+        if (was && ev.button == MouseButton::Left && localRect().contains(ev.position) && onClicked)
+            onClicked();
+    }
+
+    void paint(Painter& painter) override
+    {
+        const Theme& theme = Theme::current();
+        RectF r{1, 1, 24, 24};
+        double cx = 13.0;
+        double cy = 13.0;
+
+        if (m_state == VMState::Started) {
+            Color fill = accent::green.withAlpha(m_pressed ? 0.80 : (isHovered() ? 0.95 : 0.88));
+            painter.fillEllipse(r, fill);
+            painter.fillRoundedRect({cx - 3.6, cy - 4.5, 2.4, 9.0}, 0.8, Color::rgb(0xFFFFFF));
+            painter.fillRoundedRect({cx + 1.2, cy - 4.5, 2.4, 9.0}, 0.8, Color::rgb(0xFFFFFF));
+            return;
+        }
+
+        Color fill = (m_pressed || isHovered())
+            ? theme.highlight.withAlpha(m_pressed ? 0.85 : 1.0)
+            : theme.highlight.withAlpha(0.86);
+        if (m_state == VMState::Paused)
+            fill = accent::orange.withAlpha(isHovered() ? 0.96 : 0.88);
+
+        painter.fillEllipse(r, fill);
+
+        Path tri;
+        tri.moveTo({cx - 3.0, cy - 4.8});
+        tri.lineTo({cx + 5.2, cy});
+        tri.lineTo({cx - 3.0, cy + 4.8});
+        tri.close();
+        painter.fillPath(tri, Color::rgb(0xFFFFFF));
+    }
+
+private:
+    VMState m_state = VMState::Stopped;
+    bool m_pressed = false;
+};
+
+// macOS UTM Sidebar Card Row (Logo + Headline + Subheadline + trailing Play circle)
 class VmListRow : public View
 {
 public:
     VmListRow()
     {
-        m_avatar = addChild<ui_ext::OsAvatarView>(36);
+        m_avatar = addChild<ui_ext::OsAvatarView>(32, false);
         m_title = addChild<Label>();
         m_title->setWeight(600);
         m_title->setElide(Label::Elide::Right);
@@ -60,6 +129,12 @@ public:
         m_sub = addChild<Label>();
         m_sub->setFontSize(11);
         m_sub->setElide(Label::Elide::Right);
+
+        m_runBtn = addChild<SidebarRunCircleButton>();
+        m_runBtn->onClicked = [this] {
+            if (onRunClick)
+                onRunClick(rowIndex);
+        };
 
         setTracksHover(true);
     }
@@ -71,19 +146,12 @@ public:
         m_avatar->setIconFile(iconPath);
         if (vm) {
             m_title->setText(vm->config().information.name);
-            std::string subtitle = vm->config().system.architecture + " • " +
-                                   std::string(vmStateLabel(vm->state()));
-            m_sub->setText(subtitle);
-
             VMState st = vm->state();
-            if (st == VMState::Started)
-                m_dot = accent::green;
-            else if (st == VMState::Paused)
-                m_dot = accent::orange;
-            else if (st == VMState::Error)
-                m_dot = accent::red;
-            else
-                m_dot = Theme::current().disabledText.withAlpha(0.45);
+            std::string subtitle = (st == VMState::Stopped)
+                ? vm->config().system.architecture
+                : (vm->config().system.architecture + " — " + std::string(vmStateLabel(st)));
+            m_sub->setText(subtitle);
+            m_runBtn->setState(st);
         }
         m_sub->setColor(ColorRecipe(Theme::current().disabledText));
         requestPaint();
@@ -93,6 +161,7 @@ public:
 
     size_t rowIndex = 0;
     std::function<void(size_t)> onLeftClick;
+    std::function<void(size_t)> onRunClick;
     std::function<void(size_t, PointF windowPos)> onRightClick;
     std::function<void(size_t)> onDoubleClick;
 
@@ -101,11 +170,12 @@ protected:
     {
         double w = geometry().width;
         double h = geometry().height;
-        m_avatar->setGeometry({10, (h - 36) / 2, 36, 36});
-        double textX = 56;
-        double textW = std::max(0.0, w - textX - 24);
-        m_title->setGeometry({textX, 9, textW, 20});
-        m_sub->setGeometry({textX, 29, textW, 16});
+        m_avatar->setGeometry({10, (h - 32) / 2.0, 32, 32});
+        m_runBtn->setGeometry({w - 36, (h - 26) / 2.0, 26, 26});
+        double textX = 50;
+        double textW = std::max(0.0, w - textX - 42);
+        m_title->setGeometry({textX, 8, textW, 19});
+        m_sub->setGeometry({textX, 27, textW, 15});
     }
 
     void hoverChanged() override { requestPaint(); }
@@ -131,36 +201,35 @@ protected:
     {
         const Theme& theme = Theme::current();
         if (m_selected) {
-            painter.fillRoundedRect(localRect(), theme.smallRadius,
-                                    theme.highlight.withAlpha(theme.darkMode ? 0.24 : 0.16));
+            Color selFill = theme.darkMode
+                ? theme.text.withAlpha(0.14)
+                : Color::rgb(0xDCDFE6);
+            painter.fillRoundedRect(localRect(), 7, selFill, Corners::Continuous);
         } else if (isHovered()) {
-            painter.fillRoundedRect(localRect(), theme.smallRadius,
-                                    theme.text.withAlpha(0.05));
+            painter.fillRoundedRect(localRect(), 7, theme.text.withAlpha(0.05), Corners::Continuous);
         }
-        painter.fillEllipse({geometry().width - 16, (geometry().height - 8) / 2, 8, 8}, m_dot);
     }
 
 private:
     VMInstance* m_vm = nullptr;
     bool m_selected = false;
-    Color m_dot;
     ui_ext::OsAvatarView* m_avatar = nullptr;
     Label* m_title = nullptr;
     Label* m_sub = nullptr;
+    SidebarRunCircleButton* m_runBtn = nullptr;
 };
 
-// Split root container supporting interactive SidebarDivider resize
 class SplitWorkspaceView : public View
 {
 public:
-    SplitWorkspaceView(View* sidebar, View* rightPane, double initialSidebarW = 270)
+    SplitWorkspaceView(View* sidebar, View* rightPane, double initialSidebarW = 260)
         : m_sidebar(sidebar)
         , m_right(rightPane)
         , m_sidebarWidth(initialSidebarW)
     {
         addChild(std::unique_ptr<View>(sidebar));
         addChild(std::unique_ptr<View>(rightPane));
-        m_divider = addChild<SidebarDivider>(220, 400, 270);
+        m_divider = addChild<SidebarDivider>(215, 380, 260);
         m_divider->setSidebarWidth(m_sidebarWidth);
         m_divider->onResized = [this](double w) {
             m_sidebarWidth = w;
@@ -187,7 +256,7 @@ protected:
             m_right->setGeometry({0, 0, w, h});
             return;
         }
-        double sw = std::clamp(m_sidebarWidth, 220.0, std::max(220.0, w - 420.0));
+        double sw = std::clamp(m_sidebarWidth, 215.0, std::max(215.0, w - 420.0));
         m_sidebar->setGeometry({0, 0, sw, h});
         m_right->setGeometry({sw, 0, std::max(0.0, w - sw), h});
         m_divider->setGeometry({sw - SidebarDivider::kWidth / 2.0, 0, SidebarDivider::kWidth, h});
@@ -197,7 +266,7 @@ private:
     View* m_sidebar = nullptr;
     View* m_right = nullptr;
     SidebarDivider* m_divider = nullptr;
-    double m_sidebarWidth = 270;
+    double m_sidebarWidth = 260;
     bool m_collapsed = false;
 };
 
@@ -210,62 +279,43 @@ MainWindow::MainWindow(Application& app, VMManager& manager)
     ui_ext::registerUtmGlyphs();
 
     m_window.setTitle("UTM");
-    m_window.setMinimumSize({940, 560});
-    m_window.resize({1140, 700});
+    m_window.setMinimumSize({820, 560});
+    m_window.resize({1060, 680});
     m_window.setRestoresSize("main");
 
     m_toast = std::make_unique<Toast>(&m_window);
     setupMenus();
 
-    // Left Sidebar
+    // ========================================================================
+    // Left Sidebar (macOS NavigationSplitView sidebar: window buttons + '+' button + VMCardView list)
+    // ========================================================================
     auto* sidebar = new SidebarContainer();
     m_sidebar = sidebar;
-    sidebar->setSpacing(8);
+    sidebar->setSpacing(4);
 
-    // Sidebar Header (leaves leading room for window controls)
-    auto* sideHeader = sidebar->addChild<WindowHeader>(46);
+    auto* sideHeader = sidebar->addChild<WindowHeader>(42);
     sideHeader->setButtonsCentered(true);
     sideHeader->setButtonMargin(12);
-    sideHeader->setMaximizeVisible(false);
-    sideHeader->setMinimizeVisible(false);
     sideHeader->setCloseVisible(true);
-    sideHeader->setLayoutHints({.fillWidth = true, .preferredHeight = 46});
-
-    // Note: WindowHeader on sidebar vs main window: let's put the standard 3 window controls
-    // on the sidebar's WindowHeader so close/minimize/maximize sit natively at top-left!
     sideHeader->setMinimizeVisible(true);
     sideHeader->setMaximizeVisible(true);
+    sideHeader->setLayoutHints({.fillWidth = true, .preferredHeight = 42});
 
     auto* sideHeaderTools = sideHeader->setContent<Row>();
     sideHeaderTools->setSpacing(4);
     sideHeaderTools->setMargins({6, 0, 10, 0});
     sideHeaderTools->addStretch(1);
 
-    auto* importBtn = sideHeaderTools->addChild<HeaderButton>();
-    importBtn->setName("sidebar:import-vm");
-    importBtn->setGlyph("utm-folder", 15);
-    importBtn->setToolTip("Import .utm Virtual Machine Bundle (Ctrl+O)");
-    importBtn->onClicked = [this] { openImportDialog(); };
-
-    auto* addVmBtn = sideHeaderTools->addChild<HeaderButton>("add", 30);
+    auto* addVmBtn = sideHeaderTools->addChild<HeaderButton>("add", 28);
     addVmBtn->setName("sidebar:new-vm");
-    addVmBtn->setToolTip("Create a New Virtual Machine (Ctrl+N)");
+    addVmBtn->setToolTip(ui_ext::tr("Create a New Virtual Machine (Ctrl+N)", "Crear una nueva máquina virtual (Ctrl+N)"));
     addVmBtn->onClicked = [this] { openNewVmWizard(); };
-
-    auto* searchWrap = sidebar->addChild<Column>();
-    searchWrap->setMargins({12, 0, 12, 2});
-    searchWrap->setLayoutHints({.fillWidth = true});
-
-    m_search = searchWrap->addChild<SearchField>("Search virtual machines…");
-    m_search->setName("sidebar:search");
-    m_search->setLayoutHints({.fillWidth = true});
-    m_search->onTextChanged = [this] { applyFilter(); };
 
     m_list = sidebar->addChild<ListView>();
     m_list->setName("sidebar:list");
-    m_list->setRowHeight(56);
-    m_list->setSpacing(3);
-    m_list->setMargins({8, 4, 8, 10});
+    m_list->setRowHeight(52);
+    m_list->setSpacing(2);
+    m_list->setMargins({10, 4, 10, 10});
     m_list->setLayoutHints({.fillWidth = true, .fillHeight = true});
 
     m_list->createItem = [this]() -> std::unique_ptr<View> {
@@ -274,19 +324,18 @@ MainWindow::MainWindow(Application& app, VMManager& manager)
             if (idx < m_filtered.size())
                 selectMachine(m_filtered[idx]);
         };
+        row->onRunClick = [this](size_t idx) {
+            if (idx < m_filtered.size() && m_filtered[idx]) {
+                VMInstance* vm = m_filtered[idx];
+                selectMachine(vm);
+                runOrResumeMachine(vm);
+            }
+        };
         row->onDoubleClick = [this](size_t idx) {
             if (idx < m_filtered.size() && m_filtered[idx]) {
                 VMInstance* vm = m_filtered[idx];
                 selectMachine(vm);
-                if (!vm->isRunningOrPaused()) {
-                    std::string err;
-                    if (!vm->start(false, &err))
-                        showStartErrorOrPromptInstall(vm, err);
-                    else
-                        openPopoutDisplay(vm);
-                } else {
-                    openPopoutDisplay(vm);
-                }
+                runOrResumeMachine(vm);
             }
         };
         row->onRightClick = [this](size_t idx, PointF winPos) {
@@ -308,15 +357,17 @@ MainWindow::MainWindow(Application& app, VMManager& manager)
         }
     };
 
-    // Right Pane (uses FullScreenShellView so fullscreen is 100% edge-to-edge with sliding glass bar)
-    auto mainHeader = std::make_unique<WindowHeader>(46);
+    // ========================================================================
+    // Right Detail Header (macOS VMToolbarModifier: Title on left, compact icon capsules on right)
+    // ========================================================================
+    auto mainHeader = std::make_unique<WindowHeader>(42);
     m_mainHeader = mainHeader.get();
     m_mainHeader->setButtonsCentered(true);
     m_mainHeader->setCloseVisible(false);
     m_mainHeader->setMinimizeVisible(false);
     m_mainHeader->setMaximizeVisible(false);
     m_mainHeader->setButtonMargin(0);
-    m_mainHeader->setLayoutHints({.fillWidth = true, .preferredHeight = 46});
+    m_mainHeader->setLayoutHints({.fillWidth = true, .preferredHeight = 42});
 
     auto* headerSwitch = m_mainHeader->setContent<Row>();
     headerSwitch->setSpacing(0);
@@ -324,18 +375,112 @@ MainWindow::MainWindow(Application& app, VMManager& manager)
 
     auto* hbar = headerSwitch->addChild<Row>();
     m_libraryHeaderRow = hbar;
-    hbar->setSpacing(6);
-    hbar->setMargins({16, 0, 12, 0});
+    hbar->setSpacing(8);
+    hbar->setMargins({12, 0, 14, 0});
     hbar->setLayoutHints({.fillWidth = true, .fillHeight = true});
 
+    m_sidebarToggleBtn = hbar->addChild<HeaderButton>();
+    m_sidebarToggleBtn->setName("header:sidebar-btn");
+    m_sidebarToggleBtn->setGlyph("utm-tb-sidebar", 16);
+    m_sidebarToggleBtn->setToolTip(ui_ext::tr("Toggle Sidebar", "Mostrar / Ocultar barra lateral"));
+    m_sidebarToggleBtn->setLayoutHints({.alignment = Alignment::Center});
+    m_sidebarToggleBtn->onClicked = [this] {
+        m_sidebarUserCollapsed = !m_sidebarUserCollapsed;
+        if (m_setSidebarCollapsed && !m_inFullScreen)
+            m_setSidebarCollapsed(m_sidebarUserCollapsed);
+        if (m_mainHeader && !m_inFullScreen) {
+            m_mainHeader->setCloseVisible(m_sidebarUserCollapsed);
+            m_mainHeader->setMinimizeVisible(m_sidebarUserCollapsed);
+            m_mainHeader->setMaximizeVisible(m_sidebarUserCollapsed);
+            m_mainHeader->setButtonMargin(m_sidebarUserCollapsed ? 12 : 0);
+        }
+    };
+
+    m_headerTitle = hbar->addChild<Label>("UTM");
+    m_headerTitle->setName("header:title");
+    m_headerTitle->setFontSize(14);
+    m_headerTitle->setWeight(700);
+    m_headerTitle->setElide(Label::Elide::Right);
+    m_headerTitle->setVerticallyCentered(true);
+    m_headerTitle->setMovesWindow(true);
+
+    hbar->addStretch(1);
+
+    // macOS VMToolbarModifier: [ Delete | Clone | Share ]  [ Run/Stop | Edit ]
+    m_manageGroup = hbar->addChild<HeaderButtonGroup>();
+    m_manageGroup->setName("header:manage-group");
+    m_manageGroup->setLayoutHints({.alignment = Alignment::Center});
+
+    m_tbDeleteBtn = m_manageGroup->addButton("utm-tb-trash", 15);
+    m_tbDeleteBtn->setName("header:delete-btn");
+    m_tbDeleteBtn->setToolTip(ui_ext::tr("Delete Selected VM", "Eliminar máquina virtual"));
+    m_tbDeleteBtn->onClicked = [this] { confirmDeleteMachine(m_selected); };
+
+    m_tbCloneBtn = m_manageGroup->addButton("utm-tb-clone", 15);
+    m_tbCloneBtn->setName("header:clone-btn");
+    m_tbCloneBtn->setToolTip(ui_ext::tr("Clone Selected VM", "Clonar máquina virtual"));
+    m_tbCloneBtn->onClicked = [this] {
+        if (!m_selected)
+            return;
+        if (auto* cloned = m_manager.cloneMachine(m_selected)) {
+            selectMachine(cloned);
+            m_toast->show(ui_ext::tr("Cloned virtual machine", "Máquina virtual clonada"), Toast::Short);
+        }
+    };
+
+    m_tbShareBtn = m_manageGroup->addButton("utm-tb-share", 15);
+    m_tbShareBtn->setName("header:share-btn");
+    m_tbShareBtn->setToolTip(ui_ext::tr("Share / Show in File Manager", "Compartir / Mostrar en gestor de archivos"));
+    m_tbShareBtn->onClicked = [this] {
+        if (!m_selected)
+            return;
+        auto m = std::make_unique<Menu>();
+        m->addItem(ui_ext::tr("Show .utm Bundle in File Manager", "Mostrar paquete .utm en Archivos"), [this] {
+            if (m_selected && !m_selected->bundlePath().empty())
+                cutefish::base::Process::startDetached("xdg-open", {m_selected->bundlePath()});
+        });
+        m->addItem(ui_ext::tr("Copy .utm Bundle Path", "Copiar ruta del paquete .utm"), [this] {
+            if (m_selected) {
+                Clipboard::setText(m_selected->bundlePath());
+                m_toast->show(ui_ext::tr("Copied bundle path", "Ruta copiada al portapapeles"), Toast::Short);
+            }
+        });
+        m->addSeparator();
+        m->addItem(ui_ext::tr("Open Dedicated Display Window", "Abrir ventana de pantalla dedicada"), [this] {
+            if (m_selected)
+                openPopoutDisplay(m_selected);
+        });
+        m->popupFor(m_tbShareBtn, 4);
+        m_contextMenu = std::move(m);
+    };
+
+    m_runEditGroup = hbar->addChild<HeaderButtonGroup>();
+    m_runEditGroup->setName("header:run-edit-group");
+    m_runEditGroup->setLayoutHints({.alignment = Alignment::Center});
+
+    m_headerPlayBtn = m_runEditGroup->addButton("utm-mac-play", 15);
+    m_headerPlayBtn->setName("header:start-btn");
+    m_headerPlayBtn->setToolTip(ui_ext::tr("Run Selected VM (Ctrl+R)", "Ejecutar máquina virtual (Ctrl+R)"));
+    m_headerPlayBtn->onClicked = [this] {
+        if (!m_selected)
+            return;
+        if (m_selected->isRunningOrPaused())
+            confirmStopMachine(m_selected);
+        else
+            runOrResumeMachine(m_selected);
+    };
+
+    m_headerSettingsBtn = m_runEditGroup->addButton("utm-tb-sliders", 15);
+    m_headerSettingsBtn->setName("header:settings-btn");
+    m_headerSettingsBtn->setToolTip(ui_ext::tr("Edit Selected VM (Ctrl+,)", "Editar ajustes de la MV (Ctrl+,)"));
+    m_headerSettingsBtn->onClicked = [this] { openSettingsForSelected(); };
+
+    // Fullscreen VM toolbar (compact 38px macOS capsule bar)
     m_fsVmToolbar = headerSwitch->addChild<MacVMToolbar>(&m_window, m_toast.get());
     m_fsVmToolbar->setVisible(false);
     m_fsVmToolbar->onStartRequested = [this] {
-        if (!m_selected)
-            return;
-        std::string err;
-        if (!m_selected->start(false, &err))
-            showStartErrorOrPromptInstall(m_selected, err);
+        if (m_selected)
+            runOrResumeMachine(m_selected);
     };
     m_fsVmToolbar->onToggleFullScreen = [this] {
         m_window.setFullScreen(!m_window.states().fullScreen);
@@ -343,170 +488,54 @@ MainWindow::MainWindow(Application& app, VMManager& manager)
     m_fsVmToolbar->onShowLibrary = [this] {
         if (m_window.states().fullScreen)
             m_window.setFullScreen(false);
-        m_activeTab = 0;
-        if (m_paneTabs)
-            m_paneTabs->setCurrentIndex(0, false);
         refreshRightPane();
     };
     m_fsVmToolbar->onShowSerial = [this] {
-        m_activeTab = 2;
-        if (m_paneTabs)
-            m_paneTabs->setCurrentIndex(2, false);
+        if (m_window.states().fullScreen)
+            m_window.setFullScreen(false);
+        m_detailsSection = 2;
         refreshRightPane();
     };
     m_fsVmToolbar->onOpenSettings = [this] { openSettingsForSelected(); };
 
-    m_headerTitle = hbar->addChild<Label>("UTM");
-    m_headerTitle->setName("header:title");
-    m_headerTitle->setFontSize(15);
-    m_headerTitle->setWeight(700);
-    m_headerTitle->setElide(Label::Elide::Right);
-    m_headerTitle->setVerticallyCentered(true);
-    m_headerTitle->setMovesWindow(true);
-
-    m_headerBadge = hbar->addChild<ui_ext::StatusBadge>();
-    m_headerBadge->setLayoutHints({.alignment = Alignment::Center});
-
-    hbar->addStretch(1);
-
-    m_paneTabs = hbar->addChild<SegmentedControl>(std::vector<std::string>{
-        "Overview", "Display", "Serial", "Snapshots", "Logs"
-    });
-    m_paneTabs->setName("header:tabs");
-    m_paneTabs->setContentHeight(28);
-    m_paneTabs->setLayoutHints({.alignment = Alignment::Center, .preferredWidth = 310});
-    m_paneTabs->onCurrentChanged = [this](int idx) {
-        m_activeTab = idx;
-        refreshRightPane();
-    };
-
-    hbar->addStretch(1);
-
-    m_headerPlayBtn = hbar->addChild<ui_ext::ActionPillButton>("utm-play", "Start", true);
-    m_headerPlayBtn->setName("header:start-btn");
-    m_headerPlayBtn->setAccentColor(accent::green);
-    m_headerPlayBtn->setLayoutHints({.alignment = Alignment::Center});
-    m_headerPlayBtn->onClicked = [this] {
-        if (!m_selected)
-            return;
-        if (m_selected->state() == VMState::Started) {
-            m_selected->pause();
-        } else if (m_selected->state() == VMState::Paused) {
-            m_selected->resume();
-        } else {
-            std::string err;
-            if (!m_selected->start(false, &err)) {
-                showStartErrorOrPromptInstall(m_selected, err);
-            } else {
-                m_activeTab = 1;
-                m_paneTabs->setCurrentIndex(1, true);
-                refreshRightPane();
-                openPopoutDisplay(m_selected);
-            }
-        }
-    };
-
-    m_headerStopBtn = hbar->addChild<ui_ext::ActionPillButton>("utm-stop", "");
-    m_headerStopBtn->setName("header:stop-btn");
-    m_headerStopBtn->setToolTip("Stop Virtual Machine");
-    m_headerStopBtn->setAccentColor(accent::red);
-    m_headerStopBtn->setLayoutHints({.alignment = Alignment::Center});
-    m_headerStopBtn->onClicked = [this] {
-        if (m_selected)
-            m_selected->forceStop();
-    };
-
-    m_headerPopoutBtn = hbar->addChild<ui_ext::ActionPillButton>("utm-fullscreen", "");
-    m_headerPopoutBtn->setToolTip("Open Dedicated VM Display Window");
-    m_headerPopoutBtn->setLayoutHints({.alignment = Alignment::Center});
-    m_headerPopoutBtn->onClicked = [this] {
-        if (m_selected)
-            openPopoutDisplay(m_selected);
-    };
-
-    m_headerSettingsBtn = hbar->addChild<HeaderButton>();
-    m_headerSettingsBtn->setName("header:settings-btn");
-    m_headerSettingsBtn->setGlyph("utm-settings", 16);
-    m_headerSettingsBtn->setToolTip("Virtual Machine Settings (Ctrl+,)");
-    m_headerSettingsBtn->setLayoutHints({.alignment = Alignment::Center});
-    m_headerSettingsBtn->onClicked = [this] { openSettingsForSelected(); };
-
-    auto* menuBtn = hbar->addChild<HeaderButton>("menu", 30);
-    menuBtn->setName("header:menu-btn");
-    menuBtn->setToolTip("Application Menu");
-    menuBtn->setLayoutHints({.alignment = Alignment::Center});
-    menuBtn->onClicked = [this, menuBtn] {
-        auto m = std::make_unique<Menu>();
-        m->addItem("New Virtual Machine…", [this] { openNewVmWizard(); }, "Ctrl+N");
-        m->addItem("Import .utm Bundle…", [this] { openImportDialog(); }, "Ctrl+O");
-        if (m_selected) {
-            m->addSeparator();
-            m->addItem("VM Settings…", [this] { openSettingsForSelected(); }, "Ctrl+,");
-            m->addItem("Clone Virtual Machine", [this] {
-                if (auto* cloned = m_manager.cloneMachine(m_selected)) {
-                    selectMachine(cloned);
-                    m_toast->show("Cloned virtual machine", Toast::Short);
-                }
-            });
-            m->addItem("Open Bundle in File Manager", [this] {
-                if (m_selected && !m_selected->bundlePath().empty())
-                    cutefish::base::Process::startDetached("xdg-open", {m_selected->bundlePath()});
-            });
-            m->addItem("Delete Virtual Machine…", [this] { confirmDeleteMachine(m_selected); });
-        }
-        m->addSeparator();
-        m->addItem("About UTM for Cutefish OS", [this] { showAbout(); });
-        m->popupFor(menuBtn);
-        m_contextMenu = std::move(m);
-    };
-
-    // Content stack under right header
+    // ========================================================================
+    // Right Body Stack (0: Scrollable macOS VMDetailsView / Welcome, 1: Fullscreen Display)
+    // ========================================================================
     auto paneStack = std::make_unique<Column>();
     m_paneStack = paneStack.get();
+    m_paneStack->setSpacing(0);
     m_paneStack->setLayoutHints({.fillWidth = true, .fillHeight = true});
 
     m_overviewScroll = m_paneStack->addChild<ScrollView>();
     m_overviewScroll->setLayoutHints({.fillWidth = true, .fillHeight = true});
 
     m_dispWrap = m_paneStack->addChild<Column>();
-    m_dispWrap->setMargins({16, 8, 16, 16});
+    m_dispWrap->setMargins({0, 0, 0, 0});
+    m_dispWrap->setVisible(false);
     m_dispWrap->setLayoutHints({.fillWidth = true, .fillHeight = true});
+
     m_embeddedDisplay = m_dispWrap->addChild<VMDisplayView>();
+    m_embeddedDisplay->setFramelessFullScreen(true);
     m_embeddedDisplay->setLayoutHints({.fillWidth = true, .fillHeight = true});
     m_embeddedDisplay->onStartRequested = [this] {
-        if (!m_selected)
-            return;
-        std::string err;
-        if (!m_selected->start(false, &err))
-            showStartErrorOrPromptInstall(m_selected, err);
+        if (m_selected)
+            runOrResumeMachine(m_selected);
     };
     m_embeddedDisplay->onToggleFullScreenRequested = [this] {
         m_window.setFullScreen(!m_window.states().fullScreen);
     };
 
-    auto* serWrap = m_paneStack->addChild<Column>();
-    serWrap->setMargins({16, 8, 16, 16});
-    serWrap->setLayoutHints({.fillWidth = true, .fillHeight = true});
-    m_serialConsole = serWrap->addChild<SerialConsoleView>();
-
-    m_snapshotsScroll = m_paneStack->addChild<ScrollView>();
-    m_snapshotsScroll->setLayoutHints({.fillWidth = true, .fillHeight = true});
-
-    m_logsScroll = m_paneStack->addChild<ScrollView>();
-    m_logsScroll->setLayoutHints({.fillWidth = true, .fillHeight = true});
-
     auto* rightShell = new ui_ext::FullScreenShellView(
-        &m_window, std::move(mainHeader), std::move(paneStack), 46);
+        &m_window, std::move(mainHeader), std::move(paneStack), 42);
     m_rightShell = rightShell;
-    if (m_fsVmToolbar) {
-        m_fsVmToolbar->setDisplayView(m_embeddedDisplay);
-        m_fsVmToolbar->onPopupOpenChanged = [this](bool open) {
-            if (m_rightShell)
-                m_rightShell->setHoldReveal(open);
-        };
-    }
 
-    auto splitView = std::make_unique<SplitWorkspaceView>(sidebar, rightShell, 270);
+    m_fsVmToolbar->setDisplayView(m_embeddedDisplay);
+    m_fsVmToolbar->onPopupOpenChanged = [this](bool open) {
+        if (m_rightShell)
+            m_rightShell->setHoldReveal(open);
+    };
+
+    auto splitView = std::make_unique<SplitWorkspaceView>(sidebar, rightShell, 260);
     SplitWorkspaceView* splitPtr = splitView.get();
     m_setSidebarCollapsed = [splitPtr](bool collapsed) {
         splitPtr->setSidebarCollapsed(collapsed);
@@ -525,17 +554,14 @@ MainWindow::MainWindow(Application& app, VMManager& manager)
         m_window.setFullScreen(!m_window.states().fullScreen);
     });
     m_window.addShortcut(ControlModifier, key::letter('r'), [this] {
-        if (m_selected && !m_selected->isRunningOrPaused()) {
-            std::string err;
-            if (!m_selected->start(false, &err))
-                m_toast->show(err, Toast::Long);
-        }
+        if (m_selected)
+            runOrResumeMachine(m_selected);
     });
     m_window.addShortcut(ControlModifier, key::letter('q'), [this] { m_app.quit(); });
 
     m_listSub = m_manager.listChanged.connect([this] {
         rebuildDockMenu();
-        applyFilter();
+        reloadMachineList();
     });
 
     m_installerSub = m_qemuInstaller.changed.connect([this] {
@@ -554,7 +580,7 @@ MainWindow::MainWindow(Application& app, VMManager& manager)
     };
 
     rebuildDockMenu();
-    applyFilter();
+    reloadMachineList();
     m_window.show();
 }
 
@@ -573,6 +599,28 @@ MainWindow::~MainWindow()
     m_app.setDockMenu(nullptr);
 }
 
+void MainWindow::runOrResumeMachine(VMInstance* vm)
+{
+    if (!vm)
+        return;
+    if (vm->state() == VMState::Started) {
+        openPopoutDisplay(vm);
+        return;
+    }
+    if (vm->state() == VMState::Paused) {
+        vm->resume();
+        openPopoutDisplay(vm);
+        return;
+    }
+    std::string err;
+    if (!vm->start(false, &err)) {
+        showStartErrorOrPromptInstall(vm, err);
+    } else {
+        refreshRightPane();
+        openPopoutDisplay(vm);
+    }
+}
+
 void MainWindow::setupMenus()
 {
     auto* appMenu = m_mainMenu.addSubmenu("UTM");
@@ -586,7 +634,7 @@ void MainWindow::setupMenus()
 
     auto* fileMenu = m_mainMenu.addSubmenu(ui_ext::tr("File", "Archivo"));
     fileMenu->addItem(ui_ext::tr("New Virtual Machine…", "Nueva máquina virtual…"), [this] { openNewVmWizard(); }, "Ctrl+N");
-    fileMenu->addItem(ui_ext::tr("Import .utm Bundle…", "Importar paquete .utm…"), [this] { openImportDialog(); }, "Ctrl+O");
+    fileMenu->addItem(ui_ext::tr("Open Virtual Machine…", "Abrir máquina virtual…"), [this] { openImportDialog(); }, "Ctrl+O");
     fileMenu->addSeparator();
     fileMenu->addItem(ui_ext::tr("Clone Selected Machine", "Clonar máquina seleccionada"), [this] {
         if (m_selected) {
@@ -615,24 +663,15 @@ void MainWindow::setupMenus()
 
     auto* vmMenu = m_mainMenu.addSubmenu(ui_ext::tr("Virtual Machine", "Máquina Virtual"));
     vmMenu->addItem(ui_ext::tr("Start / Resume", "Iniciar / Reanudar"), [this] {
-        if (!m_selected)
-            return;
-        if (m_selected->state() == VMState::Paused) {
-            m_selected->resume();
-        } else if (!m_selected->isRunningOrPaused()) {
-            std::string err;
-            if (!m_selected->start(false, &err))
-                showStartErrorOrPromptInstall(m_selected, err);
-            else
-                openPopoutDisplay(m_selected);
-        }
+        if (m_selected)
+            runOrResumeMachine(m_selected);
     }, "Ctrl+R");
     vmMenu->addItem(ui_ext::tr("Start in Disposable Mode", "Iniciar en modo desechable"), [this] {
         if (m_selected && !m_selected->isRunningOrPaused()) {
             std::string err;
-            if (!m_selected->start(true, &err))
+            if (!m_selected->start(true, &err)) {
                 showStartErrorOrPromptInstall(m_selected, err);
-            else {
+            } else {
                 openPopoutDisplay(m_selected);
                 m_toast->show(ui_ext::tr("Started in Disposable Mode (-snapshot)", "Iniciada en modo desechable (-snapshot)"), Toast::Normal);
             }
@@ -650,9 +689,9 @@ void MainWindow::setupMenus()
         if (m_selected)
             m_selected->requestPowerDown();
     });
-    vmMenu->addItem(ui_ext::tr("Force Shut Down", "Forzar apagado"), [this] {
+    vmMenu->addItem(ui_ext::tr("Stop…", "Detener…"), [this] {
         if (m_selected)
-            m_selected->forceStop();
+            confirmStopMachine(m_selected);
     });
     vmMenu->addSeparator();
     vmMenu->addItem(ui_ext::tr("Send Ctrl+Alt+Del", "Enviar Ctrl+Alt+Supr"), [this] {
@@ -661,6 +700,10 @@ void MainWindow::setupMenus()
     });
 
     auto* viewMenu = m_mainMenu.addSubmenu(ui_ext::tr("View", "Visualización"));
+    viewMenu->addItem(ui_ext::tr("Toggle Sidebar", "Mostrar / Ocultar barra lateral"), [this] {
+        if (m_sidebarToggleBtn && m_sidebarToggleBtn->onClicked)
+            m_sidebarToggleBtn->onClicked();
+    });
     viewMenu->addItem(ui_ext::tr("Enter / Exit Full Screen", "Entrar / Salir de pantalla completa"), [this] {
         m_window.setFullScreen(!m_window.states().fullScreen);
     }, "Ctrl+Alt+F");
@@ -686,9 +729,13 @@ void MainWindow::setupMenus()
 
     auto* helpMenu = m_mainMenu.addSubmenu(ui_ext::tr("Help", "Ayuda"));
     helpMenu->setRole(MenuRole::Help);
+    helpMenu->addItem(ui_ext::tr("User Guide", "Guía de usuario"), [] {
+        cutefish::base::Process::startDetached("xdg-open", {"https://docs.getutm.app/basics/basics/"});
+    });
     helpMenu->addItem(ui_ext::tr("UTM Documentation", "Documentación de UTM"), [] {
         cutefish::base::Process::startDetached("xdg-open", {"https://docs.getutm.app"});
     });
+    helpMenu->addSeparator();
     helpMenu->addItem(ui_ext::tr("About UTM", "Acerca de UTM"), [this] { showAbout(); });
 
     m_app.setMainMenu(&m_mainMenu);
@@ -698,7 +745,7 @@ void MainWindow::setupMenus()
 void MainWindow::rebuildDockMenu()
 {
     m_dockMenu.clear();
-    m_dockMenu.addItem("New Virtual Machine…", [this] {
+    m_dockMenu.addItem(ui_ext::tr("New Virtual Machine…", "Nueva máquina virtual…"), [this] {
         m_window.activate();
         openNewVmWizard();
     });
@@ -714,25 +761,16 @@ void MainWindow::rebuildDockMenu()
     }
 }
 
-void MainWindow::applyFilter()
+void MainWindow::reloadMachineList()
 {
-    std::string q = lowerAscii(m_search ? m_search->text() : std::string{});
     m_filtered.clear();
-    for (const auto& ptr : m_manager.machines()) {
-        const auto& info = ptr->config().information;
-        const auto& arch = ptr->config().system.architecture;
-        if (q.empty() || lowerAscii(info.name).find(q) != std::string::npos ||
-            lowerAscii(arch).find(q) != std::string::npos) {
-            m_filtered.push_back(ptr.get());
-        }
-    }
+    for (const auto& ptr : m_manager.machines())
+        m_filtered.push_back(ptr.get());
 
-    if (m_selected && std::find(m_filtered.begin(), m_filtered.end(), m_selected) == m_filtered.end()) {
+    if (m_selected && std::find(m_filtered.begin(), m_filtered.end(), m_selected) == m_filtered.end())
         m_selected = nullptr;
-    }
-    if (!m_selected && !m_filtered.empty()) {
+    if (!m_selected && !m_filtered.empty())
         m_selected = m_filtered.front();
-    }
 
     if (m_list) {
         m_list->setRowCount(m_filtered.size());
@@ -754,8 +792,8 @@ void MainWindow::selectMachine(VMInstance* vm)
             refreshRightPane();
         });
         m_vmLogSub = m_selected->logUpdated.connect([this] {
-            if (m_activeTab == 4)
-                buildLogPane(m_selected);
+            if (m_detailsSection == 2 && !m_inFullScreen)
+                refreshRightPane();
         });
     }
 
@@ -763,8 +801,6 @@ void MainWindow::selectMachine(VMInstance* vm)
         m_embeddedDisplay->setVirtualMachine(m_selected);
     if (m_fsVmToolbar)
         m_fsVmToolbar->setVirtualMachine(m_selected);
-    if (m_serialConsole)
-        m_serialConsole->setVirtualMachine(m_selected);
     if (m_list)
         m_list->reload();
 
@@ -773,8 +809,10 @@ void MainWindow::selectMachine(VMInstance* vm)
 
 void MainWindow::applyFullScreenState(bool fullScreen)
 {
+    m_inFullScreen = fullScreen;
+
     if (m_setSidebarCollapsed)
-        m_setSidebarCollapsed(fullScreen);
+        m_setSidebarCollapsed(fullScreen ? true : m_sidebarUserCollapsed);
 
     if (m_libraryHeaderRow)
         m_libraryHeaderRow->setVisible(!fullScreen);
@@ -785,29 +823,22 @@ void MainWindow::applyFullScreenState(bool fullScreen)
     }
 
     if (m_mainHeader) {
-        m_mainHeader->setCloseVisible(fullScreen);
-        m_mainHeader->setMinimizeVisible(fullScreen);
+        bool showWinBtns = fullScreen || m_sidebarUserCollapsed;
+        m_mainHeader->setCloseVisible(showWinBtns);
+        m_mainHeader->setMinimizeVisible(showWinBtns);
         m_mainHeader->setMinimizeEnabled(!fullScreen);
-        m_mainHeader->setMaximizeVisible(fullScreen);
-        m_mainHeader->setButtonMargin(fullScreen ? 10 : 0);
-        m_mainHeader->setLayoutHints({.fillWidth = true, .preferredHeight = fullScreen ? 38.0 : 46.0});
+        m_mainHeader->setMaximizeVisible(showWinBtns);
+        m_mainHeader->setButtonMargin(fullScreen ? 10 : (m_sidebarUserCollapsed ? 12 : 0));
+        m_mainHeader->setLayoutHints({.fillWidth = true, .preferredHeight = fullScreen ? 38.0 : 42.0});
     }
 
+    if (m_overviewScroll)
+        m_overviewScroll->setVisible(!fullScreen);
     if (m_dispWrap)
-        m_dispWrap->setMargins(fullScreen ? Margins{0, 0, 0, 0} : Margins{16, 8, 16, 16});
-    if (m_embeddedDisplay)
-        m_embeddedDisplay->setFramelessFullScreen(fullScreen);
-
-    if (fullScreen && m_selected && m_activeTab == 0) {
-        // Switch automatically to Display tab when entering fullscreen with a selected VM
-        m_activeTab = 1;
-        if (m_paneTabs)
-            m_paneTabs->setCurrentIndex(1, false);
-        refreshRightPane();
-    }
+        m_dispWrap->setVisible(fullScreen);
 
     if (m_rightShell) {
-        m_rightShell->setHeaderHeight(fullScreen ? 38.0 : 46.0);
+        m_rightShell->setHeaderHeight(fullScreen ? 38.0 : 42.0);
         m_rightShell->setFullScreenMode(fullScreen);
     }
 }
@@ -825,19 +856,8 @@ void MainWindow::refreshRightPane()
     m_lastInstallerBusy = m_qemuInstaller.isInstalling();
 
     bool hasVm = (m_selected != nullptr);
-    m_headerBadge->setVisible(hasVm);
-    m_paneTabs->setVisible(hasVm);
-    m_headerPlayBtn->setVisible(hasVm);
-    m_headerStopBtn->setVisible(hasVm);
-    m_headerPopoutBtn->setVisible(hasVm);
-    m_headerSettingsBtn->setVisible(hasVm);
-
-    // Toggle active child in m_paneStack:
-    // 0: m_overviewScroll, 1: dispWrap, 2: serWrap, 3: m_snapshotsScroll, 4: m_logsScroll
-    const auto& stackChildren = m_paneStack->children();
-    int targetChild = hasVm ? m_activeTab : 0;
-    for (size_t i = 0; i < stackChildren.size(); ++i)
-        stackChildren[i]->setVisible(static_cast<int>(i) == targetChild);
+    m_manageGroup->setVisible(hasVm);
+    m_runEditGroup->setVisible(hasVm);
 
     if (!hasVm) {
         m_headerTitle->setText("UTM");
@@ -846,87 +866,489 @@ void MainWindow::refreshRightPane()
     }
 
     m_headerTitle->setText(m_selected->config().information.name);
-    VMState st = m_selected->state();
-    m_headerBadge->setState(st);
+    bool active = m_selected->isRunningOrPaused();
+    m_tbDeleteBtn->setEnabled(!active);
+    m_headerSettingsBtn->setEnabled(!active);
 
-    if (st == VMState::Started) {
-        m_headerPlayBtn->setTextAndGlyph("Pause", "utm-pause");
-        m_headerPlayBtn->setAccentColor(std::nullopt);
-    } else if (st == VMState::Paused) {
-        m_headerPlayBtn->setTextAndGlyph("Resume", "utm-play");
-        m_headerPlayBtn->setAccentColor(accent::green);
+    if (active) {
+        m_headerPlayBtn->setGlyph("utm-stop", 13);
+        m_headerPlayBtn->setToolTip(ui_ext::tr("Stop Selected VM", "Detener máquina virtual"));
     } else {
-        m_headerPlayBtn->setTextAndGlyph("Start", "utm-play");
-        m_headerPlayBtn->setAccentColor(accent::green);
+        m_headerPlayBtn->setGlyph("utm-mac-play", 15);
+        m_headerPlayBtn->setToolTip(ui_ext::tr("Run Selected VM (Ctrl+R)", "Ejecutar máquina virtual (Ctrl+R)"));
     }
-    m_headerStopBtn->setEnabled(m_selected->isRunningOrPaused());
 
-    if (m_activeTab == 0)
-        buildOverviewPane(m_selected);
-    else if (m_activeTab == 3)
-        buildSnapshotsPane(m_selected);
-    else if (m_activeTab == 4)
-        buildLogPane(m_selected);
+    rebuildVmDetailsScroll(m_selected);
 }
+
+// ============================================================================
+// macOS UTM Welcome Placeholder View (VMPlaceholderView.swift: Centered Title + 2x2 Tile Grid)
+// ============================================================================
 
 void MainWindow::buildEmptyWelcomePane()
 {
-    auto content = std::make_unique<Column>();
-    content->setSpacing(18);
-    content->setMargins({36, 48, 36, 36});
+    auto outer = std::make_unique<Column>();
+    outer->setSpacing(22);
+    outer->setMargins({32, 42, 32, 36});
+    outer->setLayoutHints({.fillWidth = true});
 
-    auto* heroCard = content->addChild<ui_ext::SectionCard>();
-    auto* heroInner = heroCard->addChild<Column>();
-    heroInner->setSpacing(12);
-    heroInner->setMargins({28, 28, 28, 28});
-    heroInner->setLayoutHints({.fillWidth = true});
+    auto* title = outer->addChild<Label>(ui_ext::tr("Welcome to UTM", "Bienvenido a UTM"));
+    title->setFontSize(26);
+    title->setWeight(600);
+    title->setTextAlignment(Label::TextAlignment::Center);
+    title->setLayoutHints({.fillWidth = true});
 
-    auto* title = heroInner->addChild<Label>("Welcome to UTM for Cutefish OS");
-    title->setFontSize(22);
-    title->setWeight(700);
+    // Centered 2x2 Tile Grid (exact macOS UTM VMPlaceholderView tiles)
+    auto* gridCol = outer->addChild<Column>();
+    gridCol->setSpacing(14);
+    gridCol->setLayoutHints({.alignment = Alignment::Center});
 
-    auto* sub = heroInner->addChild<Label>(
-        "Create and run native KVM virtual machines or emulate x86_64, ARM64, RISC-V, PowerPC, and classic systems with full .utm bundle compatibility.");
-    sub->setWrap(true);
-    sub->setColor(ColorRecipe(Theme::current().disabledText));
-    sub->setLayoutHints({.fillWidth = true});
+    auto* row1 = gridCol->addChild<Row>();
+    row1->setSpacing(14);
+    row1->setLayoutHints({.alignment = Alignment::Center});
 
-    auto* actions = heroInner->addChild<Row>();
-    actions->setSpacing(12);
-    actions->setMargins({0, 8, 0, 0});
+    auto* createTile = row1->addChild<ui_ext::MacTileButton>(
+        "utm-tile-plus",
+        ui_ext::tr("Create a New Virtual Machine", "Crear una nueva máquina virtual"));
+    createTile->setName("welcome:create-vm");
+    createTile->onClicked = [this] { openNewVmWizard(); };
 
-    auto* createBtn = actions->addChild<ui_ext::ActionPillButton>("utm-play", "Create a New Virtual Machine", true);
-    createBtn->setName("welcome:create-vm");
-    createBtn->onClicked = [this] { openNewVmWizard(); };
+    auto* openTile = row1->addChild<ui_ext::MacTileButton>(
+        "utm-tile-doc",
+        ui_ext::tr("Open Existing Virtual Machine", "Abrir máquina virtual existente"));
+    openTile->setName("welcome:import-vm");
+    openTile->onClicked = [this] { openImportDialog(); };
 
-    auto* importBtn = actions->addChild<ui_ext::ActionPillButton>("utm-folder", "Import Existing .utm Bundle");
-    importBtn->setName("welcome:import-vm");
-    importBtn->onClicked = [this] { openImportDialog(); };
+    auto* row2 = gridCol->addChild<Row>();
+    row2->setSpacing(14);
+    row2->setLayoutHints({.alignment = Alignment::Center});
 
-    // Host Capabilities Card
-    auto* hostLabel = content->addChild<Label>("HOST SYSTEM CAPABILITIES");
-    hostLabel->setFontSize(11);
-    hostLabel->setWeight(700);
-    hostLabel->setColor(ColorRecipe(Theme::current().disabledText));
+    auto* guideTile = row2->addChild<ui_ext::MacTileButton>(
+        "utm-tile-book",
+        ui_ext::tr("User Guide", "Guía de usuario"));
+    guideTile->onClicked = [] {
+        cutefish::base::Process::startDetached("xdg-open", {"https://docs.getutm.app/basics/basics/"});
+    };
 
-    auto* hostCard = content->addChild<ui_ext::SectionCard>();
-    const auto& h = m_manager.host();
-    hostCard->addChild<ui_ext::FormRow>(
-        "Host Architecture & Memory",
-        h.hostArchitecture + " • " + std::to_string(h.logicalCpus) + " Logical CPUs • " +
-            ui_ext::formatMemoryMib(static_cast<int>(h.totalMemoryMib)));
+    auto* supportTile = row2->addChild<ui_ext::MacTileButton>(
+        "utm-tile-help",
+        ui_ext::tr("Support", "Soporte"));
+    supportTile->onClicked = [] {
+        cutefish::base::Process::startDetached("xdg-open", {"https://docs.getutm.app/"});
+    };
 
-    std::string kvmText = h.kvmAccessible
-        ? "Enabled (/dev/kvm ready for hardware acceleration)"
-        : (h.kvmDevicePresent ? "/dev/kvm present (add user to 'kvm' group)" : "Not available (using QEMU TCG multi-core)");
-    hostCard->addChild<ui_ext::FormRow>("KVM Hypervisor", kvmText);
+    // One-click QEMU PackageKit installer banner when QEMU is missing on host
+    const auto& hostArch = m_manager.host().hostArchitecture;
+    if (m_manager.host().findQemuSystem(hostArch).empty()) {
+        auto* qemuWrap = outer->addChild<Column>();
+        qemuWrap->setLayoutHints({.alignment = Alignment::Center, .preferredWidth = 500});
+        auto* qemuCard = qemuWrap->addChild<ui_ext::SectionCard>();
+        populateQemuEngineRow(qemuCard, hostArch);
+    }
 
-    populateQemuEngineRow(hostCard, h.hostArchitecture);
+    m_overviewScroll->setContentView(std::move(outer));
+}
 
-    hostCard->addChild<ui_ext::FormRow>("Audio Integration", "Cutefish / " + h.audioBackend);
-    hostCard->addChild<ui_ext::FormRow>("Machines Library", m_manager.machinesDirectory());
+// ============================================================================
+// macOS UTM VMDetailsView (16:9 Monitor + Centered Play Circle + Details/Snapshots Tabs)
+// ============================================================================
 
-    m_overviewScroll->setContentView(std::move(content));
+void MainWindow::rebuildVmDetailsScroll(VMInstance* vm)
+{
+    if (!vm)
+        return;
+
+    auto root = std::make_unique<Column>();
+    root->setSpacing(0);
+    root->setLayoutHints({.fillWidth = true});
+
+    // 1. Iconic macOS UTM 16:9 Preview Monitor with large centered Play circle
+    auto* monitor = root->addChild<ui_ext::MacPreviewMonitorView>();
+    monitor->setName("details:monitor");
+    monitor->setVirtualMachine(vm);
+    monitor->setLayoutHints({.fillWidth = true, .preferredHeight = 232});
+    monitor->onActivateRequested = [this, vm] {
+        runOrResumeMachine(vm);
+    };
+
+    // 2. Centered macOS Tab Switcher below Screenshot (Details | Snapshots | Console)
+    auto* tabsRow = root->addChild<Row>();
+    tabsRow->setMargins({24, 14, 24, 6});
+    tabsRow->setLayoutHints({.fillWidth = true});
+    tabsRow->addStretch(1);
+
+    auto* sectionTabs = tabsRow->addChild<SegmentedControl>(std::vector<std::string>{
+        ui_ext::tr("Details", "Detalles"),
+        ui_ext::tr("Snapshots", "Instantáneas"),
+        ui_ext::tr("Console", "Consola"),
+    });
+    sectionTabs->setName("details:tabs");
+    sectionTabs->setContentHeight(26);
+    sectionTabs->setCurrentIndex(m_detailsSection, false);
+    sectionTabs->setLayoutHints({.alignment = Alignment::Center, .preferredWidth = 280});
+    sectionTabs->onCurrentChanged = [this](int idx) {
+        m_detailsSection = idx;
+        m_app.loop().post([this, alive = m_alive] {
+            if (*alive)
+                refreshRightPane();
+        });
+    };
+
+    tabsRow->addStretch(1);
+
+    // 3. Selected Subpane Content
+    auto* body = root->addChild<Column>();
+    body->setSpacing(14);
+    body->setMargins({34, 10, 34, 28});
+    body->setLayoutHints({.fillWidth = true});
+
+    if (m_detailsSection == 0)
+        populateDetailsSubpane(body, vm);
+    else if (m_detailsSection == 1)
+        populateSnapshotsSubpane(body, vm);
+    else
+        populateConsoleLogsSubpane(body, vm);
+
+    m_overviewScroll->setContentView(std::move(root));
+}
+
+void MainWindow::populateDetailsSubpane(Column* parent, VMInstance* vm)
+{
+    const auto& cfg = vm->config();
+
+    // Prompt one-click QEMU installation if missing for this VM's architecture
+    if (m_manager.host().findQemuSystem(cfg.system.architecture).empty()) {
+        auto* qemuCard = parent->addChild<ui_ext::SectionCard>();
+        populateQemuEngineRow(qemuCard, cfg.system.architecture);
+    }
+
+    if (vm->state() == VMState::Error && !vm->lastError().empty()) {
+        auto* errCard = parent->addChild<ui_ext::SectionCard>();
+        auto* errRow = errCard->addChild<ui_ext::FormRow>(
+            ui_ext::tr("Launch Error", "Error de inicio"), vm->lastError());
+        errRow->titleLabel()->setColor(ColorRecipe(accent::red));
+    }
+
+    const ArchSpec* archSpec = findArchitecture(cfg.system.architecture);
+    std::string archPretty = archSpec ? archSpec->displayName : cfg.system.architecture;
+    bool canKvm = cfg.qemu.hypervisor && m_manager.host().canUseKvmFor(cfg.system.architecture);
+    std::string machinePretty = cfg.system.target + (canKvm ? " (KVM)" : " (QEMU)");
+
+    auto buildKvColumn = [&](Column* col) {
+        col->setSpacing(4);
+        col->addChild<ui_ext::MacDetailRow>(
+            "utm-sf-info",
+            ui_ext::tr("Status", "Estado"),
+            std::string(vmStateLabel(vm->state())));
+        col->addChild<ui_ext::MacDetailRow>(
+            "utm-sf-cpu",
+            ui_ext::tr("Architecture", "Arquitectura"),
+            archPretty);
+        col->addChild<ui_ext::MacDetailRow>(
+            "utm-sf-desktop",
+            ui_ext::tr("Machine", "Máquina"),
+            machinePretty);
+        col->addChild<ui_ext::MacDetailRow>(
+            "utm-sf-memory",
+            ui_ext::tr("Memory", "Memoria"),
+            ui_ext::formatMemoryMib(cfg.system.memorySizeMib));
+        col->addChild<ui_ext::MacDetailRow>(
+            "utm-sf-drive",
+            ui_ext::tr("Size", "Tamaño"),
+            ui_ext::formatBytesSize(vm->totalDiskBytes()));
+
+        for (const auto& net : cfg.networks) {
+            col->addChild<ui_ext::MacDetailRow>(
+                "utm-sf-network",
+                ui_ext::tr("Network", "Red"),
+                net.mode + " (" + net.hardware + ")");
+            if (!net.macAddress.empty()) {
+                col->addChild<ui_ext::MacDetailRow>(
+                    "utm-sf-info",
+                    ui_ext::tr("MAC Address", "Dirección MAC"),
+                    net.macAddress);
+            }
+        }
+    };
+
+    // Just like macOS VMDetailsView: side-by-side Details + Notes when notes exist!
+    if (!cfg.information.notes.empty()) {
+        auto* twoCol = parent->addChild<Row>();
+        twoCol->setSpacing(28);
+        twoCol->setLayoutHints({.fillWidth = true});
+
+        auto* leftKv = twoCol->addChild<Column>();
+        leftKv->setLayoutHints({.fillWidth = true, .stretch = 1});
+        buildKvColumn(leftKv);
+
+        auto* rightNotes = twoCol->addChild<Column>();
+        rightNotes->setSpacing(6);
+        rightNotes->setLayoutHints({.fillWidth = true, .stretch = 1});
+        auto* notesText = rightNotes->addChild<Label>(cfg.information.notes);
+        notesText->setWrap(true);
+        notesText->setColor(ColorRecipe(Theme::current().text.withAlpha(0.85)));
+        notesText->setLayoutHints({.fillWidth = true});
+    } else {
+        auto* singleKv = parent->addChild<Column>();
+        singleKv->setLayoutHints({.fillWidth = true});
+        buildKvColumn(singleKv);
+    }
+
+    // Subtle divider before Removable Drives & Shared Directory (VMRemovableDrivesView.swift)
+    auto* sep = parent->addChild<View>();
+    sep->setLayoutHints({.fillWidth = true, .preferredHeight = 9});
+
+    auto* remCol = parent->addChild<Column>();
+    remCol->setSpacing(4);
+    remCol->setLayoutHints({.fillWidth = true});
+
+    // Inline CD/DVD Removable Drive rows
+    for (size_t i = 0; i < cfg.drives.size(); ++i) {
+        const auto& d = cfg.drives[i];
+        if (d.imageType != "CD")
+            continue;
+
+        std::string resolved = d.resolvedPath(vm->bundlePath());
+        std::string fileLabel = resolved.empty()
+            ? ui_ext::tr("(empty)", "(vacío)")
+            : fs::path(resolved).filename().string();
+
+        auto* r = remCol->addChild<Row>();
+        r->setSpacing(10);
+        r->setLayoutHints({.fillWidth = true, .minimumHeight = 30});
+
+        auto* menuBtn = r->addChild<ui_ext::MacInlineMenuButton>("utm-mac-disc", "CD/DVD");
+        menuBtn->setLayoutHints({.alignment = Alignment::Center});
+        menuBtn->onClicked = [this, vm, i, menuBtn] {
+            openDriveMenu(vm, i, menuBtn);
+        };
+
+        r->addStretch(1);
+
+        auto* pathLbl = r->addChild<Label>(fileLabel);
+        pathLbl->setColor(ColorRecipe(Theme::current().disabledText));
+        pathLbl->setElide(Label::Elide::Right);
+        pathLbl->setVerticallyCentered(true);
+    }
+
+    // Inline Shared Directory row
+    {
+        bool hasDir = !cfg.sharing.directorySharePath.empty() && cfg.sharing.directoryShareMode != "None";
+        std::string dirLabel = hasDir
+            ? fs::path(cfg.sharing.directorySharePath).filename().string()
+            : ui_ext::tr("(empty)", "(vacío)");
+
+        auto* r = remCol->addChild<Row>();
+        r->setSpacing(10);
+        r->setLayoutHints({.fillWidth = true, .minimumHeight = 30});
+
+        auto* shareBtn = r->addChild<ui_ext::MacInlineMenuButton>(
+            "utm-mac-folder",
+            ui_ext::tr("Shared Directory", "Carpeta compartida"));
+        shareBtn->setLayoutHints({.alignment = Alignment::Center});
+        shareBtn->onClicked = [this, vm, shareBtn] {
+            openShareDirMenu(vm, shareBtn);
+        };
+
+        r->addStretch(1);
+
+        auto* pathLbl = r->addChild<Label>(dirLabel);
+        pathLbl->setColor(ColorRecipe(Theme::current().disabledText));
+        pathLbl->setElide(Label::Elide::Right);
+        pathLbl->setVerticallyCentered(true);
+    }
+}
+
+void MainWindow::openDriveMenu(VMInstance* vm, size_t driveIdx, View* anchor)
+{
+    if (!vm || driveIdx >= vm->config().drives.size())
+        return;
+    std::string resolved = vm->config().drives[driveIdx].resolvedPath(vm->bundlePath());
+
+    auto m = std::make_unique<Menu>();
+    m->addItem(ui_ext::tr("Browse…", "Seleccionar imagen ISO…"), [this, alive = m_alive, vm, driveIdx] {
+        m_app.loop().post([this, alive, vm, driveIdx] {
+            if (*alive)
+                openIsoPickerForDrive(vm, driveIdx);
+        });
+    });
+    if (!resolved.empty()) {
+        m->addItem(ui_ext::tr("Clear", "Expulsar"), [this, vm, driveIdx] {
+            vm->ejectIso(driveIdx, [this](bool ok, const std::string&) {
+                if (ok)
+                    m_toast->show(ui_ext::tr("Ejected CD/DVD media", "Disco CD/DVD expulsado"), Toast::Short);
+                refreshRightPane();
+            });
+        });
+    }
+    m->popupFor(anchor, 3);
+    m_contextMenu = std::move(m);
+}
+
+void MainWindow::openShareDirMenu(VMInstance* vm, View* anchor)
+{
+    if (!vm)
+        return;
+    bool hasDir = !vm->config().sharing.directorySharePath.empty() &&
+                  vm->config().sharing.directoryShareMode != "None";
+
+    auto m = std::make_unique<Menu>();
+    m->addItem(ui_ext::tr("Browse…", "Seleccionar carpeta…"), [this, alive = m_alive, vm] {
+        m_app.loop().post([this, alive, vm] {
+            if (*alive)
+                openShareFolderPicker(vm);
+        });
+    });
+    size_t roIdx = m->addItem(ui_ext::tr("Read-Only", "Solo lectura"), [this, vm] {
+        auto& s = vm->mutableConfig().sharing;
+        s.directoryShareReadOnly = !s.directoryShareReadOnly;
+        vm->saveConfiguration();
+        refreshRightPane();
+    });
+    m->setItemChecked(roIdx, vm->config().sharing.directoryShareReadOnly);
+
+    if (hasDir) {
+        m->addSeparator();
+        m->addItem(ui_ext::tr("Clear", "Quitar carpeta"), [this, vm] {
+            auto& s = vm->mutableConfig().sharing;
+            s.directorySharePath.clear();
+            s.directoryShareMode = "None";
+            vm->saveConfiguration();
+            refreshRightPane();
+        });
+    }
+    m->popupFor(anchor, 3);
+    m_contextMenu = std::move(m);
+}
+
+void MainWindow::openIsoPickerForDrive(VMInstance* vm, size_t driveIdx)
+{
+    m_fileChooser = std::make_unique<FileChooser>(&m_window);
+    m_fileChooser->setMode(FileChooser::Mode::OpenFile);
+    m_fileChooser->setTitle(ui_ext::tr("Select CD/DVD ISO Image", "Seleccionar imagen ISO de CD/DVD"));
+    m_fileChooser->setFilters({
+        FileChooser::Filter::fromNameFilter("ISO & Disk Images (*.iso *.img *.cdr)"),
+    });
+    m_fileChooser->onAccepted = [this, vm, driveIdx](const std::vector<std::string>& paths, const std::string&) {
+        if (!paths.empty()) {
+            vm->mountIso(driveIdx, paths.front(), [this](bool ok, const std::string& err) {
+                m_toast->show(ok ? ui_ext::tr("Mounted ISO image", "Imagen ISO montada")
+                                 : (ui_ext::tr("Mount failed: ", "Error al montar: ") + err),
+                              Toast::Short);
+                refreshRightPane();
+            });
+        }
+    };
+    m_fileChooser->open();
+}
+
+void MainWindow::openShareFolderPicker(VMInstance* vm)
+{
+    m_fileChooser = std::make_unique<FileChooser>(&m_window);
+    m_fileChooser->setMode(FileChooser::Mode::OpenFolder);
+    m_fileChooser->setTitle(ui_ext::tr("Select Shared Host Folder", "Seleccionar carpeta compartida"));
+    m_fileChooser->onAccepted = [this, vm](const std::vector<std::string>& paths, const std::string&) {
+        if (!paths.empty()) {
+            auto& sh = vm->mutableConfig().sharing;
+            sh.directoryShareMode = "VirtFS";
+            sh.directorySharePath = paths.front();
+            vm->saveConfiguration();
+            refreshRightPane();
+        }
+    };
+    m_fileChooser->open();
+}
+
+void MainWindow::populateSnapshotsSubpane(Column* parent, VMInstance* vm)
+{
+    auto* createCard = parent->addChild<ui_ext::SectionCard>();
+    auto* createRow = createCard->addChild<ui_ext::FormRow>(
+        ui_ext::tr("Create Snapshot", "Crear instantánea"),
+        vm && vm->isRunningOrPaused()
+            ? ui_ext::tr("Saves live RAM + disk state via QMP savevm", "Guarda estado en vivo de RAM y disco")
+            : ui_ext::tr("Saves offline QCOW2 disk snapshot via qemu-img", "Guarda instantánea de disco QCOW2"));
+    auto* snapName = createRow->addChild<TextField>("snap-1");
+    snapName->setName("snapshots:name");
+    snapName->setLayoutHints({.preferredWidth = 160});
+    auto* saveSnapBtn = createRow->addChild<Button>(ui_ext::tr("Save", "Guardar"));
+    saveSnapBtn->setName("snapshots:save");
+    saveSnapBtn->onClicked = [this, vm, snapName] {
+        if (!vm)
+            return;
+        vm->createSnapshot(snapName->text(), [this](bool ok, const std::string& err) {
+            m_toast->show(ok ? ui_ext::tr("Snapshot created", "Instantánea creada")
+                             : ("Snapshot failed: " + err),
+                          Toast::Normal);
+            refreshRightPane();
+        });
+    };
+
+    auto* listCard = parent->addChild<ui_ext::SectionCard>();
+    auto snaps = vm ? vm->listSnapshots() : std::vector<SnapshotEntry>{};
+    if (snaps.empty()) {
+        listCard->addChild<ui_ext::FormRow>(
+            ui_ext::tr("No snapshots saved", "Sin instantáneas guardadas"),
+            ui_ext::tr("Snapshots let you roll back disk or guest state.", "Cree una instantánea antes de realizar cambios en el sistema."));
+    } else {
+        for (const auto& s : snaps) {
+            auto* r = listCard->addChild<ui_ext::FormRow>(s.tag, s.date + " • " + s.vmSize);
+            auto* restoreBtn = r->addChild<Button>(ui_ext::tr("Restore", "Restaurar"));
+            restoreBtn->onClicked = [this, vm, tag = s.tag] {
+                vm->restoreSnapshot(tag, [this, tag](bool ok, const std::string& err) {
+                    m_toast->show(ok ? ("Restored '" + tag + "'") : ("Restore failed: " + err), Toast::Normal);
+                });
+            };
+            auto* delBtn = r->addChild<Button>(ui_ext::tr("Delete", "Eliminar"));
+            delBtn->onClicked = [this, vm, tag = s.tag] {
+                vm->deleteSnapshot(tag, [this](bool ok, const std::string& err) {
+                    m_toast->show(ok ? ui_ext::tr("Snapshot deleted", "Instantánea eliminada") : err, Toast::Short);
+                    refreshRightPane();
+                });
+            };
+        }
+    }
+}
+
+void MainWindow::populateConsoleLogsSubpane(Column* parent, VMInstance* vm)
+{
+    if (!vm)
+        return;
+
+    auto* serTitle = parent->addChild<Label>(ui_ext::tr("SERIAL CONSOLE (ttyS0)", "CONSOLA SERIE (ttyS0)"));
+    serTitle->setFontSize(11);
+    serTitle->setWeight(700);
+    serTitle->setColor(ColorRecipe(Theme::current().disabledText));
+
+    auto* serView = parent->addChild<SerialConsoleView>();
+    serView->setVirtualMachine(vm);
+    serView->setLayoutHints({.fillWidth = true, .preferredHeight = 200});
+
+    auto plan = vm->previewLaunchPlan();
+
+    auto* cmdRow = parent->addChild<Row>();
+    cmdRow->setLayoutHints({.fillWidth = true});
+    auto* cmdTitle = cmdRow->addChild<Label>(ui_ext::tr("QEMU COMMAND & LOG", "COMANDO Y REGISTRO QEMU"));
+    cmdTitle->setFontSize(11);
+    cmdTitle->setWeight(700);
+    cmdTitle->setColor(ColorRecipe(Theme::current().disabledText));
+    cmdRow->addStretch(1);
+    auto* copyCmd = cmdRow->addChild<Button>(ui_ext::tr("Copy Command", "Copiar comando"));
+    copyCmd->onClicked = [cmd = plan.fullCommandLine(), this] {
+        Clipboard::setText(cmd);
+        m_toast->show(ui_ext::tr("Copied QEMU command", "Comando QEMU copiado"), Toast::Short);
+    };
+
+    auto* logCard = parent->addChild<ui_ext::SectionCard>();
+    std::string combined = plan.fullCommandLine();
+    if (!vm->qemuLog().empty())
+        combined += "\n\n--- QEMU Session Log ---\n" + vm->qemuLog();
+    auto* logArea = logCard->addChild<TextArea>(combined);
+    logArea->setReadOnly(true);
+    logArea->setWrapMode(TextArea::WrapMode::WrapAnywhere);
+    logArea->setFrameVisible(false);
+    logArea->setPadding({14, 10, 14, 10});
+    logArea->setFont(Theme::current().fixedFontFamily.empty() ? "monospace" : Theme::current().fixedFontFamily, 11, 400);
+    logArea->setLayoutHints({.fillWidth = true, .preferredHeight = 160});
 }
 
 void MainWindow::populateQemuEngineRow(ui_ext::SectionCard* card, const std::string& arch)
@@ -968,7 +1390,7 @@ void MainWindow::populateQemuEngineRow(ui_ext::SectionCard* card, const std::str
         m_installProgressBar = bar;
 
         if (m_qemuInstaller.canCancel()) {
-            auto* cancelBtn = row->addChild<Button>("Cancel");
+            auto* cancelBtn = row->addChild<Button>(ui_ext::tr("Cancel", "Cancelar"));
             cancelBtn->setLayoutHints({.alignment = Alignment::Center});
             cancelBtn->onClicked = [this] {
                 m_app.loop().post([this, alive = m_alive] {
@@ -979,11 +1401,12 @@ void MainWindow::populateQemuEngineRow(ui_ext::SectionCard* card, const std::str
         }
     } else {
         std::string sub = m_qemuInstaller.lastError().empty()
-            ? ("Not installed yet — packages: " + pkgList)
-            : ("Not installed (" + m_qemuInstaller.lastError() + ") — packages: " + pkgList);
+            ? (ui_ext::tr("Not installed — packages: ", "No instalado — paquetes: ") + pkgList)
+            : ("Not installed (" + m_qemuInstaller.lastError() + ") — " + pkgList);
         auto* row = card->addChild<ui_ext::FormRow>("QEMU Engine (" + arch + ")", sub);
 
-        auto* installBtn = row->addChild<ui_ext::ActionPillButton>("utm-download", "Install QEMU", true);
+        auto* installBtn = row->addChild<ui_ext::ActionPillButton>(
+            "utm-download", ui_ext::tr("Install QEMU", "Instalar QEMU"), true);
         installBtn->setName("qemu:install-btn");
         installBtn->setLayoutHints({.alignment = Alignment::Center});
         installBtn->onClicked = [this, arch] { triggerInstallQemu(arch); };
@@ -1029,7 +1452,9 @@ void MainWindow::showStartErrorOrPromptInstall(VMInstance* vm, const std::string
 {
     if (vm && m_manager.host().findQemuSystem(vm->config().system.architecture).empty()) {
         std::string arch = vm->config().system.architecture;
-        m_toast->show("QEMU (" + arch + ") is not installed.", Toast::Long, "Install QEMU",
+        m_toast->show(ui_ext::tr("QEMU is not installed for ", "QEMU no está instalado para ") + arch,
+                      Toast::Long,
+                      ui_ext::tr("Install QEMU", "Instalar QEMU"),
                       [this, arch] { triggerInstallQemu(arch); });
         refreshRightPane();
         return;
@@ -1037,276 +1462,14 @@ void MainWindow::showStartErrorOrPromptInstall(VMInstance* vm, const std::string
     m_toast->show(err, Toast::Long);
 }
 
-void MainWindow::buildOverviewPane(VMInstance* vm)
-{
-    if (!vm)
-        return;
-    const auto& cfg = vm->config();
-
-    auto content = std::make_unique<Column>();
-    content->setSpacing(18);
-    content->setMargins({28, 20, 28, 28});
-
-    // Top VM Hero Row
-    auto* heroCard = content->addChild<ui_ext::SectionCard>();
-    auto* heroRow = heroCard->addChild<Row>();
-    heroRow->setSpacing(18);
-    heroRow->setMargins({20, 18, 20, 18});
-    heroRow->setLayoutHints({.fillWidth = true});
-
-    auto* avatar = heroRow->addChild<ui_ext::OsAvatarView>(56);
-    avatar->setIconFile(m_manager.resolveIconPath(cfg.information, vm->bundlePath()));
-    avatar->setLayoutHints({.alignment = Alignment::Center});
-
-    auto* titleCol = heroRow->addChild<Column>();
-    titleCol->setSpacing(4);
-    titleCol->setLayoutHints({.fillWidth = true, .alignment = Alignment::Center});
-
-    auto* vmTitle = titleCol->addChild<Label>(cfg.information.name);
-    vmTitle->setFontSize(19);
-    vmTitle->setWeight(700);
-    vmTitle->setElide(Label::Elide::Right);
-
-    bool canKvm = cfg.qemu.hypervisor && m_manager.host().canUseKvmFor(cfg.system.architecture);
-    auto* vmSub = titleCol->addChild<Label>(
-        cfg.system.architecture + " (" + cfg.system.target + ") • " +
-        (canKvm ? "KVM Virtualization" : "QEMU Emulation"));
-    vmSub->setFontSize(12);
-    vmSub->setColor(ColorRecipe(Theme::current().disabledText));
-
-    auto* dispBtn = heroRow->addChild<Button>("Open Display");
-    dispBtn->setName("overview:open-display");
-    dispBtn->setLayoutHints({.alignment = Alignment::Center});
-    dispBtn->onClicked = [this, vm] { openPopoutDisplay(vm); };
-
-    auto* cfgBtn = heroRow->addChild<Button>("Settings");
-    cfgBtn->setName("overview:settings-btn");
-    cfgBtn->setLayoutHints({.alignment = Alignment::Center});
-    cfgBtn->onClicked = [this] { openSettingsForSelected(); };
-
-    // Prompt one-click QEMU installation if missing for this VM's architecture
-    if (m_manager.host().findQemuSystem(cfg.system.architecture).empty()) {
-        auto* qemuCard = content->addChild<ui_ext::SectionCard>();
-        populateQemuEngineRow(qemuCard, cfg.system.architecture);
-    }
-
-    // Error banner if QEMU failed
-    if (vm->state() == VMState::Error && !vm->lastError().empty()) {
-        auto* errCard = content->addChild<ui_ext::SectionCard>();
-        auto* errRow = errCard->addChild<ui_ext::FormRow>("Launch Error", vm->lastError());
-        errRow->titleLabel()->setColor(ColorRecipe(accent::red));
-    }
-
-    // Hardware Section
-    auto* hwTitle = content->addChild<Label>("HARDWARE SUMMARY");
-    hwTitle->setFontSize(11);
-    hwTitle->setWeight(700);
-    hwTitle->setColor(ColorRecipe(Theme::current().disabledText));
-
-    auto* hwCard = content->addChild<ui_ext::SectionCard>();
-
-    auto addKv = [](ui_ext::SectionCard* card, const std::string& k, const std::string& v) {
-        auto* r = card->addChild<ui_ext::FormRow>(k);
-        auto* val = r->addChild<Label>(v);
-        val->setColor(ColorRecipe(Theme::current().disabledText));
-    };
-
-    addKv(hwCard, "Architecture", cfg.system.architecture + " (" + cfg.system.target + ")");
-    addKv(hwCard, "CPU & Cores",
-          cfg.system.cpu + " • " +
-              (cfg.system.cpuCount > 0 ? (std::to_string(cfg.system.cpuCount) + " Cores") : "Auto Host Cores"));
-    addKv(hwCard, "Memory", ui_ext::formatMemoryMib(cfg.system.memorySizeMib));
-    addKv(hwCard, "Boot Firmware", cfg.qemu.uefiBoot ? "UEFI (EDK2 / OVMF)" : "Legacy BIOS");
-    addKv(hwCard, "Graphics", cfg.displays.empty() ? "Headless (Serial Only)" : cfg.displays.front().hardware);
-    addKv(hwCard, "Network",
-          cfg.networks.empty() ? "Disconnected" : (cfg.networks.front().mode + " (" + cfg.networks.front().hardware + ")"));
-    uint64_t totalDisk = vm->totalDiskBytes();
-    if (totalDisk > 0)
-        addKv(hwCard, "Storage Capacity", ui_ext::formatBytesSize(totalDisk));
-
-    // Removable Media / Drives Section
-    auto* drvTitle = content->addChild<Label>("DRIVES & REMOVABLE MEDIA");
-    drvTitle->setFontSize(11);
-    drvTitle->setWeight(700);
-    drvTitle->setColor(ColorRecipe(Theme::current().disabledText));
-
-    auto* drvCard = content->addChild<ui_ext::SectionCard>();
-    if (cfg.drives.empty()) {
-        drvCard->addChild<ui_ext::FormRow>("No drives configured", "Open Settings → Drives to attach storage.");
-    } else {
-        for (size_t i = 0; i < cfg.drives.size(); ++i) {
-            const auto& d = cfg.drives[i];
-            std::string p = d.resolvedPath(vm->bundlePath());
-            std::string label = d.imageType == "CD" ? "CD/DVD Drive (" + d.interface + ")" : "Disk (" + d.interface + ")";
-            std::string sub = p.empty() ? "Empty" : fs::path(p).filename().string();
-            auto* r = drvCard->addChild<ui_ext::FormRow>(label, sub);
-
-            if (d.imageType == "CD") {
-                auto* mountBtn = r->addChild<Button>(p.empty() ? "Insert ISO…" : "Change ISO…");
-                mountBtn->onClicked = [this, vm, i] {
-                    m_fileChooser = std::make_unique<FileChooser>(&m_window);
-                    m_fileChooser->setMode(FileChooser::Mode::OpenFile);
-                    m_fileChooser->setTitle("Select CD/DVD ISO Image");
-                    m_fileChooser->setFilters({
-                        FileChooser::Filter::fromNameFilter("ISO Images (*.iso *.img *.cdr)"),
-                    });
-                    m_fileChooser->onAccepted = [this, vm, i](const std::vector<std::string>& paths, const std::string&) {
-                        if (!paths.empty()) {
-                            vm->mountIso(i, paths.front(), [this](bool ok, const std::string& err) {
-                                m_toast->show(ok ? "Mounted ISO image" : ("Mount failed: " + err), Toast::Short);
-                                refreshRightPane();
-                            });
-                        }
-                    };
-                    m_fileChooser->open();
-                };
-
-                if (!p.empty()) {
-                    auto* ejectBtn = r->addChild<Button>("Eject");
-                    ejectBtn->onClicked = [this, vm, i] {
-                        vm->ejectIso(i, [this](bool ok, const std::string&) {
-                            if (ok)
-                                m_toast->show("Ejected CD/DVD media", Toast::Short);
-                            refreshRightPane();
-                        });
-                    };
-                }
-            }
-        }
-    }
-
-    // Shared Folder & Notes
-    if (!cfg.sharing.directorySharePath.empty() || !cfg.information.notes.empty()) {
-        auto* extraTitle = content->addChild<Label>("SHARING & NOTES");
-        extraTitle->setFontSize(11);
-        extraTitle->setWeight(700);
-        extraTitle->setColor(ColorRecipe(Theme::current().disabledText));
-
-        auto* extraCard = content->addChild<ui_ext::SectionCard>();
-        if (!cfg.sharing.directorySharePath.empty()) {
-            extraCard->addChild<ui_ext::FormRow>("Shared Host Folder (VirtFS)", cfg.sharing.directorySharePath);
-        }
-        if (!cfg.information.notes.empty()) {
-            extraCard->addChild<ui_ext::FormRow>("Notes", cfg.information.notes);
-        }
-    }
-
-    m_overviewScroll->setContentView(std::move(content));
-}
-
-void MainWindow::buildSnapshotsPane(VMInstance* vm)
-{
-    auto content = std::make_unique<Column>();
-    content->setSpacing(16);
-    content->setMargins({28, 20, 28, 28});
-
-    auto* createCard = content->addChild<ui_ext::SectionCard>();
-    auto* createRow = createCard->addChild<ui_ext::FormRow>(
-        "Create Snapshot",
-        vm && vm->isRunningOrPaused()
-            ? "Saves live RAM + disk state via QMP savevm"
-            : "Saves offline QCOW2 disk snapshot via qemu-img");
-    auto* snapName = createRow->addChild<TextField>("snap-1");
-    snapName->setName("snapshots:name");
-    snapName->setLayoutHints({.preferredWidth = 170});
-    auto* saveSnapBtn = createRow->addChild<Button>("Save Snapshot");
-    saveSnapBtn->setName("snapshots:save");
-    saveSnapBtn->onClicked = [this, vm, snapName] {
-        if (!vm)
-            return;
-        vm->createSnapshot(snapName->text(), [this](bool ok, const std::string& err) {
-            m_toast->show(ok ? "Snapshot created" : ("Snapshot failed: " + err), Toast::Normal);
-            buildSnapshotsPane(m_selected);
-        });
-    };
-
-    auto* listTitle = content->addChild<Label>("SAVED SNAPSHOTS");
-    listTitle->setFontSize(11);
-    listTitle->setWeight(700);
-    listTitle->setColor(ColorRecipe(Theme::current().disabledText));
-
-    auto* listCard = content->addChild<ui_ext::SectionCard>();
-    auto snaps = vm ? vm->listSnapshots() : std::vector<SnapshotEntry>{};
-    if (snaps.empty()) {
-        listCard->addChild<ui_ext::FormRow>("No snapshots yet", "Create a snapshot above before making system changes.");
-    } else {
-        for (const auto& s : snaps) {
-            auto* r = listCard->addChild<ui_ext::FormRow>(s.tag, s.date + " • " + s.vmSize);
-            auto* restoreBtn = r->addChild<Button>("Restore");
-            restoreBtn->onClicked = [this, vm, tag = s.tag] {
-                vm->restoreSnapshot(tag, [this, tag](bool ok, const std::string& err) {
-                    m_toast->show(ok ? ("Restored snapshot '" + tag + "'") : ("Restore failed: " + err), Toast::Normal);
-                });
-            };
-            auto* delBtn = r->addChild<Button>("Delete");
-            delBtn->onClicked = [this, vm, tag = s.tag] {
-                vm->deleteSnapshot(tag, [this](bool ok, const std::string& err) {
-                    m_toast->show(ok ? "Snapshot deleted" : ("Delete failed: " + err), Toast::Short);
-                    buildSnapshotsPane(m_selected);
-                });
-            };
-        }
-    }
-
-    m_snapshotsScroll->setContentView(std::move(content));
-}
-
-void MainWindow::buildLogPane(VMInstance* vm)
-{
-    auto content = std::make_unique<Column>();
-    content->setSpacing(14);
-    content->setMargins({28, 20, 28, 28});
-
-    if (!vm)
-        return;
-
-    auto plan = vm->previewLaunchPlan();
-
-    auto* cmdRow = content->addChild<Row>();
-    cmdRow->setLayoutHints({.fillWidth = true});
-    auto* cmdTitle = cmdRow->addChild<Label>("LAUNCH COMMAND");
-    cmdTitle->setFontSize(11);
-    cmdTitle->setWeight(700);
-    cmdTitle->setColor(ColorRecipe(Theme::current().disabledText));
-    cmdRow->addStretch(1);
-    auto* copyCmd = cmdRow->addChild<Button>("Copy Command");
-    copyCmd->onClicked = [cmd = plan.fullCommandLine(), this] {
-        Clipboard::setText(cmd);
-        m_toast->show("Copied QEMU command to clipboard", Toast::Short);
-    };
-
-    auto* cmdCard = content->addChild<ui_ext::SectionCard>();
-    auto* cmdText = cmdCard->addChild<TextArea>(plan.fullCommandLine());
-    cmdText->setReadOnly(true);
-    cmdText->setWrapMode(TextArea::WrapMode::WrapAnywhere);
-    cmdText->setFrameVisible(false);
-    cmdText->setPadding({14, 10, 14, 10});
-    cmdText->setFont(Theme::current().fixedFontFamily.empty() ? "monospace" : Theme::current().fixedFontFamily, 11, 400);
-    cmdText->setLayoutHints({.fillWidth = true, .preferredHeight = 96});
-
-    auto* logTitle = content->addChild<Label>("QEMU SESSION LOG");
-    logTitle->setFontSize(11);
-    logTitle->setWeight(700);
-    logTitle->setColor(ColorRecipe(Theme::current().disabledText));
-
-    auto* logCard = content->addChild<ui_ext::SectionCard>();
-    auto* logArea = logCard->addChild<TextArea>(
-        vm->qemuLog().empty() ? "Start the virtual machine to view live QEMU diagnostics and stderr output." : vm->qemuLog());
-    logArea->setReadOnly(true);
-    logArea->setFrameVisible(false);
-    logArea->setPadding({14, 10, 14, 10});
-    logArea->setFont(Theme::current().fixedFontFamily.empty() ? "monospace" : Theme::current().fixedFontFamily, 11, 400);
-    logArea->setLayoutHints({.fillWidth = true, .preferredHeight = 280});
-
-    m_logsScroll->setContentView(std::move(content));
-}
-
 void MainWindow::openNewVmWizard()
 {
     m_wizard = std::make_unique<NewVMWizardDialog>(&m_window, m_manager);
     m_wizard->onCreated = [this](VMInstance* created) {
         selectMachine(created);
-        m_toast->show("Created virtual machine '" + created->config().information.name + "'", Toast::Short);
+        m_toast->show(ui_ext::tr("Created virtual machine '", "Máquina virtual creada '") +
+                          created->config().information.name + "'",
+                      Toast::Short);
     };
     m_wizard->show();
 }
@@ -1315,7 +1478,7 @@ void MainWindow::openImportDialog()
 {
     m_fileChooser = std::make_unique<FileChooser>(&m_window);
     m_fileChooser->setMode(FileChooser::Mode::OpenFolder);
-    m_fileChooser->setTitle("Select a .utm Virtual Machine Bundle Directory");
+    m_fileChooser->setTitle(ui_ext::tr("Select a .utm Virtual Machine Bundle", "Seleccionar paquete .utm"));
     m_fileChooser->onAccepted = [this](const std::vector<std::string>& paths, const std::string&) {
         if (paths.empty())
             return;
@@ -1339,7 +1502,7 @@ void MainWindow::openSettingsForSelected()
         if (m_list)
             m_list->reload();
         refreshRightPane();
-        m_toast->show("Saved configuration to config.plist", Toast::Short);
+        m_toast->show(ui_ext::tr("Saved configuration", "Configuración guardada"), Toast::Short);
     };
     m_settings->show();
 }
@@ -1395,44 +1558,59 @@ void MainWindow::showVmContextMenu(VMInstance* vm, PointF windowPos)
         return;
     auto menu = std::make_unique<Menu>();
     if (vm->state() == VMState::Started) {
-        menu->addItem("Pause", [vm] { vm->pause(); });
-        menu->addItem("Restart", [vm] { vm->restart(); });
-        menu->addItem("Force Stop", [vm] { vm->forceStop(); });
+        menu->addItem(ui_ext::tr("Open Display Window", "Abrir pantalla"), [this, vm] { openPopoutDisplay(vm); });
+        menu->addItem(ui_ext::tr("Pause", "Pausar"), [vm] { vm->pause(); });
+        menu->addItem(ui_ext::tr("Restart", "Reiniciar"), [vm] { vm->restart(); });
+        menu->addItem(ui_ext::tr("Stop…", "Detener…"), [this, vm] { confirmStopMachine(vm); });
     } else if (vm->state() == VMState::Paused) {
-        menu->addItem("Resume", [vm] { vm->resume(); });
-        menu->addItem("Force Stop", [vm] { vm->forceStop(); });
+        menu->addItem(ui_ext::tr("Resume", "Reanudar"), [this, vm] { runOrResumeMachine(vm); });
+        menu->addItem(ui_ext::tr("Stop…", "Detener…"), [this, vm] { confirmStopMachine(vm); });
     } else {
-        menu->addItem("Start", [this, vm] {
-            std::string err;
-            if (!vm->start(false, &err))
-                m_toast->show(err, Toast::Long);
-        });
-        menu->addItem("Start Disposable (-snapshot)", [this, vm] {
+        menu->addItem(ui_ext::tr("Run", "Ejecutar"), [this, vm] { runOrResumeMachine(vm); });
+        menu->addItem(ui_ext::tr("Run in Disposable Mode", "Ejecutar en modo desechable"), [this, vm] {
             std::string err;
             if (!vm->start(true, &err))
-                m_toast->show(err, Toast::Long);
+                showStartErrorOrPromptInstall(vm, err);
+            else
+                openPopoutDisplay(vm);
         });
     }
-    menu->addItem("Open Display Window", [this, vm] { openPopoutDisplay(vm); });
     menu->addSeparator();
-    menu->addItem("Settings…", [this, vm] {
+    menu->addItem(ui_ext::tr("Edit…", "Editar ajustes…"), [this, vm] {
         selectMachine(vm);
         openSettingsForSelected();
     });
-    menu->addItem("Clone", [this, vm] {
+    menu->addItem(ui_ext::tr("Clone…", "Clonar"), [this, vm] {
         if (auto* cloned = m_manager.cloneMachine(vm)) {
             selectMachine(cloned);
             m_toast->show("Cloned '" + vm->config().information.name + "'", Toast::Short);
         }
     });
-    menu->addItem("Show in File Manager", [vm] {
+    menu->addItem(ui_ext::tr("Show in File Manager", "Mostrar en gestor de archivos"), [vm] {
         cutefish::base::Process::startDetached("xdg-open", {vm->bundlePath()});
     });
     menu->addSeparator();
-    menu->addItem("Delete…", [this, vm] { confirmDeleteMachine(vm); });
+    menu->addItem(ui_ext::tr("Delete…", "Eliminar…"), [this, vm] { confirmDeleteMachine(vm); });
 
     menu->popup(&m_window, windowPos);
     m_contextMenu = std::move(menu);
+}
+
+void MainWindow::confirmStopMachine(VMInstance* vm)
+{
+    if (!vm)
+        return;
+    m_confirmDialog = std::make_unique<ConfirmDialog>(
+        &m_window,
+        ui_ext::tr("Stop this virtual machine?", "¿Detener esta máquina virtual?"),
+        ui_ext::tr("Any unsaved changes inside the guest will be lost.",
+                   "Cualquier cambio no guardado en el sistema invitado se perderá."));
+    m_confirmDialog->setConfirmText(ui_ext::tr("Stop", "Detener"));
+    m_confirmDialog->setDestructive(true);
+    m_confirmDialog->onAccepted = [vm] {
+        vm->forceStop();
+    };
+    m_confirmDialog->show();
 }
 
 void MainWindow::confirmDeleteMachine(VMInstance* vm)
@@ -1441,9 +1619,10 @@ void MainWindow::confirmDeleteMachine(VMInstance* vm)
         return;
     m_confirmDialog = std::make_unique<ConfirmDialog>(
         &m_window,
-        "Delete \"" + vm->config().information.name + "\"?",
-        "This permanently deletes the .utm bundle and its virtual disk images inside Data/.");
-    m_confirmDialog->setConfirmText("Delete");
+        ui_ext::tr("Delete \"", "¿Eliminar \"") + vm->config().information.name + "\"?",
+        ui_ext::tr("This permanently deletes the .utm bundle and its disk images.",
+                   "Esto eliminará permanentemente el paquete .utm y sus discos virtuales."));
+    m_confirmDialog->setConfirmText(ui_ext::tr("Delete", "Eliminar"));
     m_confirmDialog->setDestructive(true);
     m_confirmDialog->onAccepted = [this, vm] {
         std::string name = vm->config().information.name;
@@ -1462,9 +1641,9 @@ void MainWindow::confirmDeleteMachine(VMInstance* vm)
 void MainWindow::showAbout()
 {
     m_aboutDialog = std::make_unique<AboutDialog>(&m_window);
-    m_aboutDialog->setName("UTM for Cutefish OS");
+    m_aboutDialog->setName("UTM");
     m_aboutDialog->setIconSource("cutefish-utm");
-    m_aboutDialog->setDescription("Native QEMU & KVM Virtual Machine Host built with Cutefish::Toolkit.");
+    m_aboutDialog->setDescription("Native QEMU & KVM Virtual Machine Host for Cutefish OS.");
     m_aboutDialog->setLink("https://github.com/devlh/UTM");
     m_aboutDialog->show();
 }

@@ -36,6 +36,78 @@ int indexOfItem(const std::vector<std::string>& list, const std::string& val, in
     return fallback;
 }
 
+class SettingsNavItem : public View
+{
+public:
+    SettingsNavItem(const std::string& glyph, const std::string& text)
+    {
+        m_icon = addChild<Icon>(glyph, 16);
+        m_label = addChild<Label>(text);
+        m_label->setWeight(500);
+        m_label->setVerticallyCentered(true);
+        setTracksHover(true);
+    }
+
+    void setSelected(bool sel)
+    {
+        if (m_selected == sel)
+            return;
+        m_selected = sel;
+        m_label->setWeight(sel ? 600 : 500);
+        requestPaint();
+    }
+
+    SizeF sizeHint() const override { return {180, 32}; }
+    bool acceptsPointer() const override { return true; }
+    std::function<void()> onClicked;
+
+protected:
+    void layout() override
+    {
+        double h = geometry().height;
+        m_icon->setGeometry({10, (h - 16) / 2.0, 16, 16});
+        m_label->setGeometry({34, 0, std::max(0.0, geometry().width - 42), h});
+    }
+
+    void hoverChanged() override { requestPaint(); }
+    void pointerRelease(const PointerEvent& ev) override
+    {
+        if (ev.button == MouseButton::Left && localRect().contains(ev.position) && onClicked)
+            onClicked();
+    }
+
+    void paint(Painter& painter) override
+    {
+        const Theme& theme = Theme::current();
+        m_icon->setColor(ColorRecipe(m_selected ? theme.highlight : theme.text));
+        m_label->setColor(ColorRecipe(theme.text));
+
+        if (m_selected) {
+            Color sel = theme.darkMode ? theme.text.withAlpha(0.14) : Color::rgb(0xDCDFE6);
+            painter.fillRoundedRect(localRect(), 6, sel, Corners::Continuous);
+        } else if (isHovered()) {
+            painter.fillRoundedRect(localRect(), 6, theme.text.withAlpha(0.05), Corners::Continuous);
+        }
+    }
+
+private:
+    bool m_selected = false;
+    Icon* m_icon = nullptr;
+    Label* m_label = nullptr;
+};
+
+class SettingsSidebarColumn : public Column
+{
+protected:
+    void paint(Painter& painter) override
+    {
+        const Theme& theme = Theme::current();
+        Color bg = theme.darkMode ? Color::rgb(0x202228) : Color::rgb(0xF3F4F6);
+        painter.fillRect(localRect(), bg);
+        painter.drawVerticalLine(geometry().width - 1, 0, geometry().height, theme.text.withAlpha(0.09));
+    }
+};
+
 } // namespace
 
 VMSettingsDialog::VMSettingsDialog(Window* parent, VMManager& manager, VMInstance* vm)
@@ -43,49 +115,83 @@ VMSettingsDialog::VMSettingsDialog(Window* parent, VMManager& manager, VMInstanc
     , m_manager(manager)
     , m_vm(vm)
     , m_draft(vm ? vm->config() : UTMConfig::makeDefault())
-    , m_dialog(parent, vm ? ("Settings — " + vm->config().information.name) : "VM Settings", 720)
+    , m_dialog(parent, vm ? vm->config().information.name : "VM Settings", 790)
 {
-    m_dialog.setHeight(560);
+    ui_ext::registerUtmGlyphs();
+    m_dialog.setHeight(540);
     m_dialog.setEdgeToEdge(true);
     m_dialog.onClosed = [this] {
         if (onClosed)
             onClosed();
     };
 
-    auto root = std::make_unique<Column>();
+    auto root = std::make_unique<Row>();
     root->setSpacing(0);
     root->setLayoutHints({.fillWidth = true, .fillHeight = true});
 
-    auto* topWrap = root->addChild<Column>();
-    topWrap->setMargins({20, 8, 20, 8});
-    topWrap->setLayoutHints({.fillWidth = true});
+    // Left macOS Settings Navigation Sidebar (VMQEMUSettingsView.swift)
+    auto* navCol = root->addChild<SettingsSidebarColumn>();
+    navCol->setSpacing(3);
+    navCol->setMargins({10, 12, 10, 12});
+    navCol->setLayoutHints({.fillHeight = true, .preferredWidth = 200});
 
-    m_tabs = topWrap->addChild<SegmentedControl>(std::vector<std::string>{
-        "General", "System", "QEMU", "Drives", "Display & Audio", "Network & Share"
-    });
-    m_tabs->setName("settings:tabs");
-    m_tabs->setLayoutHints({.fillWidth = true});
-    m_tabs->onCurrentChanged = [this](int idx) { rebuildTab(idx); };
+    auto addSectionHeader = [&](const std::string& title) {
+        auto* lbl = navCol->addChild<Label>(title);
+        lbl->setFontSize(10);
+        lbl->setWeight(700);
+        lbl->setColor(ColorRecipe(Theme::current().disabledText));
+        lbl->setLayoutHints({.margins = {8, 8, 4, 2}});
+    };
 
-    m_scroll = root->addChild<ScrollView>();
+    auto addNavRow = [&](int idx, const std::string& glyph, const std::string& label) {
+        auto* item = navCol->addChild<SettingsNavItem>(glyph, label);
+        item->setName("settings:nav-" + std::to_string(idx));
+        item->setLayoutHints({.fillWidth = true});
+        item->onClicked = [this, idx] { scheduleRebuildTab(idx); };
+        m_navItems.push_back(item);
+    };
+
+    addNavRow(0, "utm-sf-info", ui_ext::tr("Information", "Información"));
+    addNavRow(1, "utm-sf-cpu", ui_ext::tr("System", "Sistema"));
+    addNavRow(2, "utm-sf-box", "QEMU");
+    addSectionHeader(ui_ext::tr("DRIVES", "UNIDADES"));
+    addNavRow(3, "utm-sf-drive", ui_ext::tr("Drives", "Unidades"));
+    addSectionHeader(ui_ext::tr("DEVICES", "DISPOSITIVOS"));
+    addNavRow(4, "utm-sf-desktop", ui_ext::tr("Display & Sound", "Pantalla y audio"));
+    addNavRow(5, "utm-sf-network", ui_ext::tr("Network & Sharing", "Red y carpetas"));
+    navCol->addStretch(1);
+
+    // Right Content Column (Scrollable Settings Form + Cancel / Save Toolbar)
+    auto* rightCol = root->addChild<Column>();
+    rightCol->setSpacing(0);
+    rightCol->setLayoutHints({.fillWidth = true, .fillHeight = true});
+
+    m_scroll = rightCol->addChild<ScrollView>();
     m_scroll->setLayoutHints({.fillWidth = true, .fillHeight = true});
 
-    auto* footer = root->addChild<Row>();
+    auto* footer = rightCol->addChild<Row>();
     footer->setSpacing(10);
-    footer->setMargins({20, 12, 20, 16});
+    footer->setMargins({20, 10, 20, 14});
     footer->setLayoutHints({.fillWidth = true});
     footer->addStretch(1);
 
-    auto* cancelBtn = footer->addChild<DialogButton>("Cancel", false);
+    auto* cancelBtn = footer->addChild<DialogButton>(ui_ext::tr("Cancel", "Cancelar"), false);
     cancelBtn->setName("settings:cancel");
     cancelBtn->onClicked = [this] { m_dialog.close(); };
 
-    auto* saveBtn = footer->addChild<DialogButton>("Save", true);
+    auto* saveBtn = footer->addChild<DialogButton>(ui_ext::tr("Save", "Guardar"), true);
     saveBtn->setName("settings:save");
     saveBtn->onClicked = [this] { saveAndClose(); };
 
     m_dialog.setContentView(std::move(root));
     rebuildTab(0);
+}
+
+void VMSettingsDialog::updateSidebarSelection()
+{
+    for (size_t i = 0; i < m_navItems.size(); ++i) {
+        static_cast<SettingsNavItem*>(m_navItems[i])->setSelected(static_cast<int>(i) == m_currentTab);
+    }
 }
 
 VMSettingsDialog::~VMSettingsDialog()
@@ -113,9 +219,10 @@ void VMSettingsDialog::show()
 void VMSettingsDialog::rebuildTab(int tabIdx)
 {
     m_currentTab = tabIdx;
+    updateSidebarSelection();
     auto content = std::make_unique<Column>();
     content->setSpacing(14);
-    content->setMargins({20, 8, 20, 16});
+    content->setMargins({22, 16, 22, 16});
 
     if (tabIdx == 0) {
         // General: Name, Icon, Notes, UUID
@@ -585,7 +692,7 @@ void VMSettingsDialog::rebuildTab(int tabIdx)
                 if (!paths.empty()) {
                     m_draft.sharing.directoryShareMode = "VirtFS";
                     m_draft.sharing.directorySharePath = paths.front();
-                    rebuildTab(5);
+                    scheduleRebuildTab(5);
                 }
             };
             m_chooser->open();

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Native Cutefish OS port of UTM - Main Application Window
+// Native Cutefish OS port of UTM - Main Application Window (macOS UTM Layout)
 
 #pragma once
 
@@ -16,13 +16,13 @@
 #include "ui/dialog_window.h"
 #include "ui/file_chooser.h"
 #include "ui/header_button.h"
+#include "ui/header_button_group.h"
 #include "ui/label.h"
 #include "ui/layout.h"
 #include "ui/list_view.h"
 #include "ui/menu.h"
 #include "ui/progress_bar.h"
 #include "ui/scroll_view.h"
-#include "ui/search_field.h"
 #include "ui/segmented_control.h"
 #include "ui/sidebar_divider.h"
 #include "ui/toast.h"
@@ -47,6 +47,7 @@ public:
     void openImportDialog();
     void openSettingsForSelected();
     VMDisplayWindow* openPopoutDisplay(VMInstance* vm);
+    void runOrResumeMachine(VMInstance* vm);
     void selectMachine(VMInstance* vm);
     void applyFullScreenState(bool fullScreen);
     void setFullScreenHeaderRevealedForTest(bool revealed);
@@ -54,18 +55,24 @@ public:
 private:
     void setupMenus();
     void rebuildDockMenu();
-    void applyFilter();
+    void reloadMachineList();
     void refreshRightPane();
-    void buildOverviewPane(VMInstance* vm);
-    void buildSnapshotsPane(VMInstance* vm);
-    void buildLogPane(VMInstance* vm);
+    void rebuildVmDetailsScroll(VMInstance* vm);
+    void populateDetailsSubpane(cutefish::ui::Column* parent, VMInstance* vm);
+    void populateSnapshotsSubpane(cutefish::ui::Column* parent, VMInstance* vm);
+    void populateConsoleLogsSubpane(cutefish::ui::Column* parent, VMInstance* vm);
     void buildEmptyWelcomePane();
     void populateQemuEngineRow(ui_ext::SectionCard* card, const std::string& arch);
     void triggerInstallQemu(const std::string& arch);
     void handleInstallerUpdate();
     void showStartErrorOrPromptInstall(VMInstance* vm, const std::string& err);
+    void openDriveMenu(VMInstance* vm, size_t driveIdx, cutefish::ui::View* anchor);
+    void openShareDirMenu(VMInstance* vm, cutefish::ui::View* anchor);
+    void openIsoPickerForDrive(VMInstance* vm, size_t driveIdx);
+    void openShareFolderPicker(VMInstance* vm);
     void showVmContextMenu(VMInstance* vm, cutefish::ui::PointF windowPos);
     void confirmDeleteMachine(VMInstance* vm);
+    void confirmStopMachine(VMInstance* vm);
     void showAbout();
 
     cutefish::ui::Application& m_app;
@@ -86,7 +93,9 @@ private:
 
     std::vector<VMInstance*> m_filtered;
     VMInstance* m_selected = nullptr;
-    int m_activeTab = 0; // 0=Overview, 1=Display, 2=Serial, 3=Snapshots, 4=Logs
+    int m_detailsSection = 0; // 0=Details, 1=Snapshots, 2=Console & Logs
+    bool m_sidebarUserCollapsed = false;
+    bool m_inFullScreen = false;
 
     cutefish::ui::View* m_sidebar = nullptr;
     cutefish::ui::WindowHeader* m_mainHeader = nullptr;
@@ -95,22 +104,21 @@ private:
     ui_ext::FullScreenShellView* m_rightShell = nullptr;
     cutefish::ui::Column* m_dispWrap = nullptr;
     std::function<void(bool)> m_setSidebarCollapsed;
-    cutefish::ui::SearchField* m_search = nullptr;
+
     cutefish::ui::ListView* m_list = nullptr;
+    cutefish::ui::HeaderButton* m_sidebarToggleBtn = nullptr;
     cutefish::ui::Label* m_headerTitle = nullptr;
-    ui_ext::StatusBadge* m_headerBadge = nullptr;
-    cutefish::ui::SegmentedControl* m_paneTabs = nullptr;
-    ui_ext::ActionPillButton* m_headerPlayBtn = nullptr;
-    ui_ext::ActionPillButton* m_headerStopBtn = nullptr;
-    ui_ext::ActionPillButton* m_headerPopoutBtn = nullptr;
+    cutefish::ui::HeaderButtonGroup* m_manageGroup = nullptr;
+    cutefish::ui::HeaderButton* m_tbDeleteBtn = nullptr;
+    cutefish::ui::HeaderButton* m_tbCloneBtn = nullptr;
+    cutefish::ui::HeaderButton* m_tbShareBtn = nullptr;
+    cutefish::ui::HeaderButtonGroup* m_runEditGroup = nullptr;
+    cutefish::ui::HeaderButton* m_headerPlayBtn = nullptr;
     cutefish::ui::HeaderButton* m_headerSettingsBtn = nullptr;
 
     cutefish::ui::Column* m_paneStack = nullptr;
     cutefish::ui::ScrollView* m_overviewScroll = nullptr;
     VMDisplayView* m_embeddedDisplay = nullptr;
-    SerialConsoleView* m_serialConsole = nullptr;
-    cutefish::ui::ScrollView* m_snapshotsScroll = nullptr;
-    cutefish::ui::ScrollView* m_logsScroll = nullptr;
 
     QemuPackageInstaller m_qemuInstaller;
     bool m_lastInstallerBusy = false;

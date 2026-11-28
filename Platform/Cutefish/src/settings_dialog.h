@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Native Cutefish OS port of UTM - Virtual Machine Settings Dialog
+// Native Cutefish OS port of UTM - Virtual Machine Settings Dialog (macOS Sidebar Style)
 
 #pragma once
 
@@ -13,6 +13,7 @@
 
 #include <functional>
 #include <memory>
+#include <vector>
 
 namespace utm {
 
@@ -31,6 +32,7 @@ public:
 private:
     void rebuildTab(int tabIdx);
     void scheduleRebuildTab(int tabIdx);
+    void updateSidebarSelection();
     void saveAndClose();
 
     cutefish::ui::Window* m_parent = nullptr;
@@ -41,7 +43,7 @@ private:
     cutefish::ui::DialogWindow m_dialog;
     std::unique_ptr<cutefish::ui::FileChooser> m_chooser;
     std::shared_ptr<bool> m_alive = std::make_shared<bool>(true);
-    cutefish::ui::SegmentedControl* m_tabs = nullptr;
+    std::vector<cutefish::ui::View*> m_navItems;
     cutefish::ui::ScrollView* m_scroll = nullptr;
     int m_currentTab = 0;
 };

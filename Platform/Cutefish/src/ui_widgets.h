@@ -94,6 +94,52 @@ inline void registerUtmGlyphs()
         R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path d="M2.2 4.2A1.3 1.3 0 0 1 3.5 2.9H6.2L7.5 4.4H12.5A1.3 1.3 0 0 1 13.8 5.7V11.8A1.3 1.3 0 0 1 12.5 13.1H3.5A1.3 1.3 0 0 1 2.2 11.8V4.2Z" fill="none" stroke="#000" stroke-width="1.35"/><circle cx="12.2" cy="4.4" r="2.0" fill="#000"/></svg>)");
     Icon::registerGlyph("utm-mac-windows",
         R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><rect x="2.2" y="4.6" width="8.2" height="7.4" rx="1.3" fill="none" stroke="#000" stroke-width="1.3"/><path d="M5.6 4.6V3.5A1.3 1.3 0 0 1 6.9 2.2H12.5A1.3 1.3 0 0 1 13.8 3.5V9.1A1.3 1.3 0 0 1 12.5 10.4H10.4" fill="none" stroke="#000" stroke-width="1.3"/></svg>)");
+
+    // macOS UTM Main Window Toolbar & Sidebar SF-style outline glyphs
+    Icon::registerGlyph("utm-tb-sidebar",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><rect x="1.8" y="2.6" width="12.4" height="10.8" rx="1.8" fill="none" stroke="#000" stroke-width="1.3"/><path d="M6.0 2.6V13.4" stroke="#000" stroke-width="1.3"/><path d="M3.3 5.2H4.6M3.3 7.4H4.6M3.3 9.6H4.6" stroke="#000" stroke-width="1.2" stroke-linecap="round"/></svg>)");
+    Icon::registerGlyph("utm-tb-trash",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path d="M2.8 4.2H13.2M6.0 4.2V2.9A1.0 1.0 0 0 1 7.0 1.9H9.0A1.0 1.0 0 0 1 10.0 2.9V4.2M4.1 4.2L4.7 13.0A1.3 1.3 0 0 0 6.0 14.2H10.0A1.3 1.3 0 0 0 11.3 13.0L11.9 4.2M6.7 6.8V11.6M9.3 6.8V11.6" fill="none" stroke="#000" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>)");
+    Icon::registerGlyph("utm-tb-clone",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><rect x="5.2" y="4.8" width="8.2" height="9.2" rx="1.4" fill="none" stroke="#000" stroke-width="1.3"/><path d="M3.8 11.2H3.4A1.4 1.4 0 0 1 2.0 9.8V3.4A1.4 1.4 0 0 1 3.4 2.0H9.2A1.4 1.4 0 0 1 10.6 3.4V4.8" fill="none" stroke="#000" stroke-width="1.3" stroke-linecap="round"/></svg>)");
+    Icon::registerGlyph("utm-tb-share",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path d="M8.0 10.2V2.1M5.3 4.6L8.0 1.9L10.7 4.6" fill="none" stroke="#000" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"/><path d="M4.8 6.8H3.8A1.4 1.4 0 0 0 2.4 8.2V12.8A1.4 1.4 0 0 0 3.8 14.2H12.2A1.4 1.4 0 0 0 13.6 12.8V8.2A1.4 1.4 0 0 0 12.2 6.8H11.2" fill="none" stroke="#000" stroke-width="1.3" stroke-linecap="round"/></svg>)");
+    Icon::registerGlyph("utm-tb-sliders",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path d="M2.2 4.0H8.8M11.6 4.0H13.8M2.2 8.0H4.4M7.2 8.0H13.8M2.2 12.0H9.8M12.6 12.0H13.8" stroke="#000" stroke-width="1.3" stroke-linecap="round"/><circle cx="10.2" cy="4.0" r="1.5" fill="none" stroke="#000" stroke-width="1.3"/><circle cx="5.8" cy="8.0" r="1.5" fill="none" stroke="#000" stroke-width="1.3"/><circle cx="11.2" cy="12.0" r="1.5" fill="none" stroke="#000" stroke-width="1.3"/></svg>)");
+
+    // macOS UTM Welcome Tile 48px circle glyphs (VMPlaceholderView)
+    Icon::registerGlyph("utm-tile-plus",
+        R"(<svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg"><circle cx="24" cy="24" r="19" fill="none" stroke="#000" stroke-width="2.4"/><path d="M24 15V33M15 24H33" stroke="#000" stroke-width="2.6" stroke-linecap="round"/></svg>)");
+    Icon::registerGlyph("utm-tile-doc",
+        R"(<svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg"><circle cx="24" cy="24" r="19" fill="none" stroke="#000" stroke-width="2.4"/><path d="M18 14.5H26.5L31 19V33.5A1.5 1.5 0 0 1 29.5 35H18.5A1.5 1.5 0 0 1 17 33.5V16A1.5 1.5 0 0 1 18.5 14.5Z" fill="none" stroke="#000" stroke-width="2.2" stroke-linejoin="round"/><path d="M26 14.5V19.5H31" fill="none" stroke="#000" stroke-width="2.0" stroke-linejoin="round"/></svg>)");
+    Icon::registerGlyph("utm-tile-book",
+        R"(<svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg"><circle cx="24" cy="24" r="19" fill="none" stroke="#000" stroke-width="2.4"/><path d="M24 17.5C21.8 16.0 18.5 15.8 15.5 16.5V31.5C18.5 30.8 21.8 31.0 24 32.5M24 17.5C26.2 16.0 29.5 15.8 32.5 16.5V31.5C29.5 30.8 26.2 31.0 24 32.5M24 17.5V32.5" fill="none" stroke="#000" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>)");
+    Icon::registerGlyph("utm-tile-help",
+        R"(<svg viewBox="0 0 48 48" xmlns="http://www.w3.org/2000/svg"><circle cx="24" cy="24" r="19" fill="none" stroke="#000" stroke-width="2.4"/><path d="M20.2 19.2A4.2 4.2 0 1 1 26.2 23.0C24.8 23.8 24.0 24.8 24.0 26.8" fill="none" stroke="#000" stroke-width="2.5" stroke-linecap="round"/><circle cx="24" cy="32.2" r="1.6" fill="#000"/></svg>)");
+
+    // macOS UTM Details & Settings SF-style 16px row glyphs
+    Icon::registerGlyph("utm-sf-info",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><circle cx="8" cy="8" r="6.1" fill="none" stroke="#000" stroke-width="1.3"/><path d="M8 7.2V11.2" stroke="#000" stroke-width="1.4" stroke-linecap="round"/><circle cx="8" cy="4.9" r="0.85" fill="#000"/></svg>)");
+    Icon::registerGlyph("utm-sf-cpu",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><rect x="3.6" y="3.6" width="8.8" height="8.8" rx="1.6" fill="none" stroke="#000" stroke-width="1.3"/><rect x="6.0" y="6.0" width="4.0" height="4.0" rx="0.6" fill="none" stroke="#000" stroke-width="1.1"/><path d="M6 1.6V3.6M10 1.6V3.6M6 12.4V14.4M10 12.4V14.4M1.6 6H3.6M1.6 10H3.6M12.4 6H14.4M12.4 10H14.4" stroke="#000" stroke-width="1.2" stroke-linecap="round"/></svg>)");
+    Icon::registerGlyph("utm-sf-desktop",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><rect x="1.8" y="2.4" width="12.4" height="8.6" rx="1.4" fill="none" stroke="#000" stroke-width="1.3"/><path d="M5.4 13.6H10.6M8.0 11.0V13.6" stroke="#000" stroke-width="1.3" stroke-linecap="round"/></svg>)");
+    Icon::registerGlyph("utm-sf-memory",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><rect x="1.8" y="4.4" width="12.4" height="6.8" rx="1.2" fill="none" stroke="#000" stroke-width="1.3"/><path d="M4.6 6.6V9.0M8.0 6.6V9.0M11.4 6.6V9.0M4.2 11.2V12.8M6.8 11.2V12.8M9.2 11.2V12.8M11.8 11.2V12.8" stroke="#000" stroke-width="1.2" stroke-linecap="round"/></svg>)");
+    Icon::registerGlyph("utm-sf-drive",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><rect x="2.0" y="3.2" width="12.0" height="9.6" rx="1.8" fill="none" stroke="#000" stroke-width="1.3"/><path d="M2.2 9.8H13.8" stroke="#000" stroke-width="1.2"/><circle cx="11.4" cy="11.3" r="0.75" fill="#000"/></svg>)");
+    Icon::registerGlyph("utm-sf-network",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><circle cx="8" cy="8" r="6.1" fill="none" stroke="#000" stroke-width="1.3"/><ellipse cx="8" cy="8" rx="2.8" ry="6.1" fill="none" stroke="#000" stroke-width="1.15"/><path d="M2.1 8H13.9" stroke="#000" stroke-width="1.15"/></svg>)");
+    Icon::registerGlyph("utm-sf-box",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path d="M8 1.8L13.6 4.8V11.2L8 14.2L2.4 11.2V4.8L8 1.8Z" fill="none" stroke="#000" stroke-width="1.3" stroke-linejoin="round"/><path d="M2.4 4.8L8 7.8L13.6 4.8M8 7.8V14.2" fill="none" stroke="#000" stroke-width="1.2"/></svg>)");
+    Icon::registerGlyph("utm-sf-keyboard",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><rect x="1.6" y="3.8" width="12.8" height="8.4" rx="1.5" fill="none" stroke="#000" stroke-width="1.3"/><path d="M4.0 6.4H5.0M6.6 6.4H7.6M9.2 6.4H10.2M11.4 6.4H12.2M4.0 8.4H5.2M7.0 8.4H9.0M10.8 8.4H12.0M5.0 10.3H11.0" stroke="#000" stroke-width="1.2" stroke-linecap="round"/></svg>)");
+    Icon::registerGlyph("utm-sf-speaker",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><path d="M2.5 6.2H5.0L8.4 3.4V12.6L5.0 9.8H2.5V6.2Z" fill="none" stroke="#000" stroke-width="1.3" stroke-linejoin="round"/><path d="M10.6 5.6A3.4 3.4 0 0 1 10.6 10.4M12.3 3.9A5.8 5.8 0 0 1 12.3 12.1" fill="none" stroke="#000" stroke-width="1.3" stroke-linecap="round"/></svg>)");
+    Icon::registerGlyph("utm-sf-terminal",
+        R"(<svg viewBox="0 0 16 16" xmlns="http://www.w3.org/2000/svg"><rect x="1.8" y="2.6" width="12.4" height="10.8" rx="1.6" fill="none" stroke="#000" stroke-width="1.3"/><path d="M4.2 6.0L6.6 8.0L4.2 10.0M7.8 10.2H11.2" fill="none" stroke="#000" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg>)");
+    Icon::registerGlyph("utm-sf-chevron-down",
+        R"(<svg viewBox="0 0 12 12" xmlns="http://www.w3.org/2000/svg"><path d="M2.5 4.4L6.0 7.9L9.5 4.4" fill="none" stroke="#000" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>)");
 }
 
 inline std::string formatBytesSize(uint64_t bytes)
@@ -251,14 +297,15 @@ private:
     cutefish::ui::Label* m_label = nullptr;
 };
 
-// Renders UTM's OS PNG icon with rounded backing, or fallback glyph.
+// Renders UTM's OS PNG icon with optional rounded backing, or fallback glyph.
 class OsAvatarView : public cutefish::ui::View
 {
 public:
-    explicit OsAvatarView(double side = 40)
+    explicit OsAvatarView(double side = 40, bool framed = true)
         : m_side(side)
+        , m_framed(framed)
     {
-        m_fallback = addChild<cutefish::ui::Icon>("utm-display", side * 0.55);
+        m_fallback = addChild<cutefish::ui::Icon>("utm-sf-desktop", side * (framed ? 0.55 : 0.72));
     }
 
     void setIconFile(const std::string& path)
@@ -276,7 +323,7 @@ public:
 protected:
     void layout() override
     {
-        double g = m_side * 0.55;
+        double g = m_side * (m_framed ? 0.55 : 0.72);
         m_fallback->setGeometry({(geometry().width - g) / 2, (geometry().height - g) / 2, g, g});
     }
 
@@ -284,13 +331,14 @@ protected:
     {
         using namespace cutefish::ui;
         const Theme& theme = Theme::current();
-        double rad = std::min(10.0, m_side * 0.24);
-        painter.fillRoundedRect(localRect(), rad,
-                                theme.darkMode ? theme.text.withAlpha(0.08) : theme.text.withAlpha(0.05));
+        if (m_framed) {
+            double rad = std::min(10.0, m_side * 0.24);
+            painter.fillRoundedRect(localRect(), rad,
+                                    theme.darkMode ? theme.text.withAlpha(0.08) : theme.text.withAlpha(0.05));
+        }
         if (!m_image.isNull()) {
-            double pad = std::max(3.0, m_side * 0.10);
+            double pad = m_framed ? std::max(3.0, m_side * 0.10) : 1.0;
             RectF dst{pad, pad, std::max(1.0, geometry().width - 2 * pad), std::max(1.0, geometry().height - 2 * pad)};
-            // Preserve aspect ratio
             double imgAspect = double(m_image.width()) / double(std::max(1, m_image.height()));
             double boxAspect = dst.width / dst.height;
             RectF fit = dst;
@@ -307,9 +355,311 @@ protected:
 
 private:
     double m_side;
+    bool m_framed = true;
     std::string m_path;
     cutefish::ui::Image m_image;
     cutefish::ui::Icon* m_fallback = nullptr;
+};
+
+// macOS UTM Welcome Tile Button (164 x 136 rounded square with 46px circle icon over 2-line centered label)
+class MacTileButton : public cutefish::ui::View
+{
+public:
+    MacTileButton(const std::string& glyph, const std::string& title, double w = 166, double h = 138)
+        : m_w(w)
+        , m_h(h)
+    {
+        using namespace cutefish::ui;
+        m_icon = addChild<Icon>(glyph, 44);
+        m_label = addChild<Label>(title);
+        m_label->setFontSize(12);
+        m_label->setWeight(500);
+        m_label->setWrap(true);
+        m_label->setTextAlignment(Label::TextAlignment::Center);
+        setTracksHover(true);
+    }
+
+    cutefish::ui::SizeF sizeHint() const override { return {m_w, m_h}; }
+    bool acceptsPointer() const override { return true; }
+    bool acceptsFocus() const override { return true; }
+
+    std::function<void()> onClicked;
+
+protected:
+    void layout() override
+    {
+        double w = geometry().width;
+        double h = geometry().height;
+        m_icon->setGeometry({(w - 44) / 2.0, 22, 44, 44});
+        m_label->setGeometry({14, 76, std::max(0.0, w - 28), std::max(0.0, h - 86)});
+    }
+
+    void hoverChanged() override { requestPaint(); }
+    void pointerPress(const cutefish::ui::PointerEvent&) override
+    {
+        m_pressed = true;
+        requestPaint();
+    }
+    void pointerRelease(const cutefish::ui::PointerEvent& ev) override
+    {
+        bool was = m_pressed;
+        m_pressed = false;
+        requestPaint();
+        if (was && localRect().contains(ev.position) && isEnabled() && onClicked)
+            onClicked();
+    }
+
+    void paint(cutefish::ui::Painter& painter) override
+    {
+        using namespace cutefish::ui;
+        const Theme& theme = Theme::current();
+        m_icon->setColor(ColorRecipe(theme.highlight));
+        m_label->setColor(ColorRecipe(theme.text));
+
+        Color bg = theme.darkMode
+            ? (m_pressed ? theme.text.withAlpha(0.14) : (isHovered() ? theme.text.withAlpha(0.10) : theme.secondBackground))
+            : (m_pressed ? Color::rgb(0xEAECEF) : (isHovered() ? Color::rgb(0xF5F6F8) : Color::rgb(0xFFFFFF)));
+        Color border = theme.text.withAlpha(isHovered() ? 0.16 : 0.09);
+        painter.drawRoundedRect(localRect(), {12, 0, Corners::Continuous}, bg, 1, border);
+    }
+
+private:
+    double m_w;
+    double m_h;
+    bool m_pressed = false;
+    cutefish::ui::Icon* m_icon = nullptr;
+    cutefish::ui::Label* m_label = nullptr;
+};
+
+// macOS UTM 16:9 Preview Monitor with large centered circular Play button (VMDetailsView Screenshot)
+class MacPreviewMonitorView : public cutefish::ui::View
+{
+public:
+    MacPreviewMonitorView()
+    {
+        setTracksHover(true);
+    }
+
+    void setVirtualMachine(VMInstance* vm)
+    {
+        m_vm = vm;
+        requestPaint();
+    }
+
+    cutefish::ui::SizeF sizeHint() const override { return {520, 236}; }
+    bool acceptsPointer() const override { return true; }
+
+    std::function<void()> onActivateRequested;
+
+protected:
+    void hoverChanged() override { requestPaint(); }
+    void pointerMove(const cutefish::ui::PointerEvent& ev) override
+    {
+        updateCircleHover(ev.position);
+    }
+    void hoverMove(const cutefish::ui::PointerEvent& ev) override
+    {
+        updateCircleHover(ev.position);
+    }
+    void pointerPress(const cutefish::ui::PointerEvent& ev) override
+    {
+        if (ev.button == cutefish::ui::MouseButton::Left) {
+            m_pressed = true;
+            requestPaint();
+        }
+    }
+    void pointerRelease(const cutefish::ui::PointerEvent& ev) override
+    {
+        bool was = m_pressed;
+        m_pressed = false;
+        requestPaint();
+        if (was && ev.button == cutefish::ui::MouseButton::Left && localRect().contains(ev.position)) {
+            if (onActivateRequested)
+                onActivateRequested();
+        }
+    }
+
+    void paint(cutefish::ui::Painter& painter) override
+    {
+        using namespace cutefish::ui;
+        const Theme& theme = Theme::current();
+        RectF bounds = localRect();
+
+        // macOS UTM blended dark matte backdrop (#2B2A2E in light, #1A1B1F in dark)
+        Color screenBg = theme.darkMode ? Color::rgb(0x191A1F) : Color::rgb(0x2C2B30);
+        painter.fillRect(bounds, screenBg);
+
+        if (m_vm && !m_vm->displayImage().isNull()) {
+            const Image& img = m_vm->displayImage();
+            double srcAspect = double(img.width()) / double(std::max(1, img.height()));
+            double dstAspect = bounds.width / std::max(1.0, bounds.height);
+            RectF fit = bounds;
+            if (srcAspect > dstAspect) {
+                fit.height = bounds.width / srcAspect;
+                fit.y = (bounds.height - fit.height) / 2.0;
+            } else {
+                fit.width = bounds.height * srcAspect;
+                fit.x = (bounds.width - fit.width) / 2.0;
+            }
+            painter.save();
+            painter.multiplyOpacity(m_vm->state() == VMState::Started ? 0.85 : 0.45);
+            painter.drawImage(img, fit);
+            painter.restore();
+        }
+
+        // Centered 78px circular play.circle.fill button (matching macOS UTM's 96pt SF Symbol)
+        double diam = 78.0;
+        RectF circle{(bounds.width - diam) / 2.0, (bounds.height - diam) / 2.0, diam, diam};
+        bool running = m_vm && m_vm->state() == VMState::Started;
+
+        painter.drawShadow(circle, diam / 2.0, 8.0, Color::rgb(0x000000).withAlpha(0.35), {0, 3});
+
+        double circleAlpha = m_pressed ? 0.78 : ((m_circleHovered || isHovered()) ? 0.96 : 0.86);
+        Color circleFill = running
+            ? accent::green.withAlpha(circleAlpha)
+            : Color::rgb(0xF5F6F8).withAlpha(circleAlpha);
+        painter.fillEllipse(circle, circleFill);
+
+        // Crisp centered play triangle (or display/window icon if already running)
+        double cx = bounds.width / 2.0;
+        double cy = bounds.height / 2.0;
+        Path tri;
+        if (running) {
+            // Pause/active bars or play-to-focus triangle in white
+            tri.moveTo({cx - 9, cy - 14});
+            tri.lineTo({cx + 15, cy});
+            tri.lineTo({cx - 9, cy + 14});
+            tri.close();
+            painter.fillPath(tri, Color::rgb(0xFFFFFF));
+        } else {
+            tri.moveTo({cx - 9, cy - 15});
+            tri.lineTo({cx + 16, cy});
+            tri.lineTo({cx - 9, cy + 15});
+            tri.close();
+            painter.fillPath(tri, Color::rgb(0x232429));
+        }
+
+        painter.drawHorizontalLine(0, bounds.height - 1, bounds.width, theme.text.withAlpha(0.12));
+    }
+
+private:
+    void updateCircleHover(cutefish::ui::PointF pos)
+    {
+        double dx = pos.x - geometry().width / 2.0;
+        double dy = pos.y - geometry().height / 2.0;
+        bool inside = (dx * dx + dy * dy) <= (42.0 * 42.0);
+        if (m_circleHovered != inside) {
+            m_circleHovered = inside;
+            requestPaint();
+        }
+    }
+
+    VMInstance* m_vm = nullptr;
+    bool m_circleHovered = false;
+    bool m_pressed = false;
+};
+
+// Clean borderless macOS UTM Details key-value row: [ 16px Icon  Bold Label ........ Muted Value ]
+class MacDetailRow : public cutefish::ui::Row
+{
+public:
+    MacDetailRow(const std::string& glyph, const std::string& label, const std::string& value)
+    {
+        using namespace cutefish::ui;
+        setSpacing(10);
+        setMargins({0, 3, 0, 3});
+        setLayoutHints({.fillWidth = true, .minimumHeight = 26});
+
+        auto* icon = addChild<Icon>(glyph, 16);
+        icon->setColor(ColorRecipe(Theme::current().text));
+        icon->setLayoutHints({.alignment = Alignment::Center});
+
+        auto* k = addChild<Label>(label);
+        k->setWeight(600);
+        k->setVerticallyCentered(true);
+
+        addStretch(1);
+
+        m_val = addChild<Label>(value);
+        m_val->setColor(ColorRecipe(Theme::current().disabledText));
+        m_val->setElide(Label::Elide::Right);
+        m_val->setVerticallyCentered(true);
+    }
+
+    cutefish::ui::Label* valueLabel() const { return m_val; }
+
+private:
+    cutefish::ui::Label* m_val = nullptr;
+};
+
+// Inline macOS UTM Removable Drive / Shared Directory menu link button: [ Icon  Label  ▾ ]
+class MacInlineMenuButton : public cutefish::ui::View
+{
+public:
+    MacInlineMenuButton(const std::string& glyph, const std::string& text)
+    {
+        using namespace cutefish::ui;
+        m_icon = addChild<Icon>(glyph, 16);
+        m_label = addChild<Label>(text);
+        m_label->setWeight(600);
+        m_label->setVerticallyCentered(true);
+        m_chevron = addChild<Icon>("utm-sf-chevron-down", 10);
+        setTracksHover(true);
+    }
+
+    cutefish::ui::SizeF sizeHint() const override
+    {
+        auto lsz = m_label->sizeHint();
+        return {16 + 8 + lsz.width + 8 + 10 + 14, 28};
+    }
+
+    bool acceptsPointer() const override { return true; }
+    std::function<void()> onClicked;
+
+protected:
+    void layout() override
+    {
+        double h = geometry().height;
+        auto lsz = m_label->sizeHint();
+        m_icon->setGeometry({6, (h - 16) / 2.0, 16, 16});
+        m_label->setGeometry({28, 0, lsz.width + 2, h});
+        m_chevron->setGeometry({32 + lsz.width + 4, (h - 10) / 2.0, 10, 10});
+    }
+
+    void hoverChanged() override { requestPaint(); }
+    void pointerPress(const cutefish::ui::PointerEvent&) override
+    {
+        m_pressed = true;
+        requestPaint();
+    }
+    void pointerRelease(const cutefish::ui::PointerEvent& ev) override
+    {
+        bool was = m_pressed;
+        m_pressed = false;
+        requestPaint();
+        if (was && localRect().contains(ev.position) && isEnabled() && onClicked)
+            onClicked();
+    }
+
+    void paint(cutefish::ui::Painter& painter) override
+    {
+        using namespace cutefish::ui;
+        const Theme& theme = Theme::current();
+        m_icon->setColor(ColorRecipe(theme.text));
+        m_label->setColor(ColorRecipe(theme.text));
+        m_chevron->setColor(ColorRecipe(theme.disabledText));
+
+        if (m_pressed || isHovered()) {
+            painter.fillRoundedRect(localRect(), 6,
+                                    theme.text.withAlpha(m_pressed ? 0.12 : 0.06));
+        }
+    }
+
+private:
+    bool m_pressed = false;
+    cutefish::ui::Icon* m_icon = nullptr;
+    cutefish::ui::Label* m_label = nullptr;
+    cutefish::ui::Icon* m_chevron = nullptr;
 };
 
 // Action button with glyph + label and optional primary/accent color.
