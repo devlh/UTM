@@ -141,11 +141,33 @@ bool VMInstance::prepareEfiVars(const RuntimePaths& paths)
 {
     if (!m_config.qemu.uefiBoot || paths.efiVarsPath.empty())
         return true;
-    if (fs::exists(paths.efiVarsPath))
+
+    bool hasMountedCd = false;
+    for (const auto& drv : m_config.drives) {
+        if (drv.imageType == "CD" && !drv.resolvedPath(m_bundlePath).empty()) {
+            hasMountedCd = true;
+            break;
+        }
+    }
+
+    // Check if primary disk is still an unformatted/fresh QCOW2 (< 2 MiB on host disk).
+    // If so and a boot ISO is mounted, refresh efi_vars.fd from template so any stale
+    // UEFI Shell BootOrder from an earlier no-ISO boot is wiped cleanly.
+    bool diskUninitialized = true;
+    std::string diskPath = primaryDiskPath();
+    std::error_code sizeEc;
+    if (!diskPath.empty() && fs::exists(diskPath, sizeEc)) {
+        auto hostBytes = fs::file_size(diskPath, sizeEc);
+        if (!sizeEc && hostBytes > 2ULL * 1024ULL * 1024ULL)
+            diskUninitialized = false;
+    }
+
+    if (fs::exists(paths.efiVarsPath) && !(hasMountedCd && diskUninitialized))
         return true;
+
     auto fw = m_host.findUefiFirmware(m_config.system.architecture);
     if (!fw || fw->varsTemplatePath.empty() || !fs::exists(fw->varsTemplatePath))
-        return false;
+        return fs::exists(paths.efiVarsPath);
     std::error_code ec;
     fs::create_directories(fs::path(paths.efiVarsPath).parent_path(), ec);
     fs::copy_file(fw->varsTemplatePath, paths.efiVarsPath, fs::copy_options::overwrite_existing, ec);
@@ -191,6 +213,8 @@ bool VMInstance::start(bool disposable, std::string* errorOut)
 
     m_lastError.clear();
     m_qemuLog.clear();
+    m_state_disposable = disposable;
+    m_relaunchOnRestart = false;
     cleanupRuntimeSockets();
 
     std::string foundBin = m_host.findQemuSystem(m_config.system.architecture);
@@ -239,6 +263,13 @@ bool VMInstance::start(bool disposable, std::string* errorOut)
         if (m_swtpmProcess && m_swtpmProcess->isRunning())
             m_swtpmProcess->terminate();
         cleanupRuntimeSockets();
+
+        if (m_restartAfterStop) {
+            m_restartAfterStop = false;
+            setState(VMState::Stopped);
+            start(false);
+            return;
+        }
 
         if ((exitCode != 0 || crashed) && m_state != VMState::Stopping) {
             m_lastError = "QEMU exited with code " + std::to_string(exitCode);
@@ -318,6 +349,24 @@ void VMInstance::restart()
 {
     if (!isRunningOrPaused())
         return;
+    // If an ISO was inserted after QEMU started with an empty CD slot, relaunch QEMU
+    // cleanly so QemuCommandBuilder assigns bootindex=0 to the newly mounted ISO.
+    if (m_relaunchOnRestart) {
+        bool disp = m_state_disposable;
+        if (m_qemuProcess && m_qemuProcess->isRunning()) {
+            m_state = VMState::Stopping;
+            m_qemuProcess->onFinished = nullptr;
+            m_qmp.disconnect();
+            m_rfb.disconnect();
+            m_serialSocket.abort();
+            m_qemuProcess->terminate();
+            m_qemuProcess->waitForFinished(std::chrono::milliseconds(1500));
+        }
+        cleanupRuntimeSockets();
+        m_state = VMState::Stopped;
+        start(disp);
+        return;
+    }
     if (m_state == VMState::Paused)
         m_qmp.resume();
     m_qmp.systemReset();
@@ -362,17 +411,24 @@ void VMInstance::mountIso(size_t driveIndex,
         return;
     }
     auto& drv = m_config.drives[driveIndex];
+    bool wasEmpty = drv.resolvedPath(m_bundlePath).empty();
     drv.imageName.clear();
     drv.externalImagePath = isoPath;
     saveConfiguration();
 
-    if (isRunningOrPaused() && m_qmp.isReady()) {
-        std::string driveId = "drive" + std::to_string(driveIndex);
-        m_qmp.changeMedia(driveId, isoPath, [cb = std::move(cb)](bool ok, const auto&, const std::string& err) {
-            if (cb)
-                cb(ok, err);
-        });
-    } else if (cb) {
+    if (isRunningOrPaused()) {
+        if (wasEmpty)
+            m_relaunchOnRestart = true;
+        if (m_qmp.isReady()) {
+            std::string devId = "dev-drive" + std::to_string(driveIndex);
+            m_qmp.changeMedia(devId, isoPath, [cb = std::move(cb)](bool ok, const auto&, const std::string& err) {
+                if (cb)
+                    cb(ok, err);
+            });
+            return;
+        }
+    }
+    if (cb) {
         cb(true, {});
     }
 }
@@ -390,8 +446,8 @@ void VMInstance::ejectIso(size_t driveIndex, std::function<void(bool, const std:
     saveConfiguration();
 
     if (isRunningOrPaused() && m_qmp.isReady()) {
-        std::string driveId = "drive" + std::to_string(driveIndex);
-        m_qmp.ejectMedia(driveId, [cb = std::move(cb)](bool ok, const auto&, const std::string& err) {
+        std::string devId = "dev-drive" + std::to_string(driveIndex);
+        m_qmp.ejectMedia(devId, [cb = std::move(cb)](bool ok, const auto&, const std::string& err) {
             if (cb)
                 cb(ok, err);
         });

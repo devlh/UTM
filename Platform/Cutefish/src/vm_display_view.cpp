@@ -786,6 +786,17 @@ void MacVMToolbar::populateDrivesMenu(Menu& menu)
                     postOnLoop(alive, [this, i] { openIsoChooserForDrive(i); });
                 });
 
+            if (!p.empty()) {
+                menu.addItem(
+                    m_vm->isRunningOrPaused()
+                        ? ui_ext::tr("Restart & Boot from ISO", "Reiniciar e iniciar desde ISO")
+                        : ui_ext::tr("Boot from ISO Now", "Iniciar desde ISO ahora"),
+                    [this] {
+                        if (m_vm)
+                            m_vm->restartAndBootIso();
+                    });
+            }
+
             size_t ejIdx = menu.addItem(
                 ui_ext::tr("Eject Disc", "Expulsar disco"),
                 [this, i] {
@@ -946,10 +957,22 @@ void MacVMToolbar::openIsoChooserForDrive(size_t driveIndex)
         m_vm->mountIso(driveIndex, paths.front(), [this, iso = paths.front()](bool ok, const std::string& err) {
             if (!m_toast)
                 return;
-            if (ok)
-                m_toast->show(ui_ext::tr("Mounted ISO: ", "ISO montada: ") + fs::path(iso).filename().string(), Toast::Short);
-            else
+            if (ok) {
+                if (m_vm && m_vm->isRunningOrPaused()) {
+                    m_toast->show(
+                        ui_ext::tr("ISO mounted: ", "ISO montada: ") + fs::path(iso).filename().string(),
+                        Toast::Long,
+                        ui_ext::tr("Restart to Boot", "Reiniciar ahora"),
+                        [this] {
+                            if (m_vm)
+                                m_vm->restart();
+                        });
+                } else {
+                    m_toast->show(ui_ext::tr("Mounted ISO: ", "ISO montada: ") + fs::path(iso).filename().string(), Toast::Short);
+                }
+            } else {
                 m_toast->show(ui_ext::tr("Mount failed: ", "Error al montar: ") + err, Toast::Normal);
+            }
         });
     };
     m_fileChooser->open();

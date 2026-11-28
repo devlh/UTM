@@ -67,6 +67,7 @@ public:
     void pause();
     void resume();
     void restart();
+    void restartAndBootIso();
     void requestPowerDown();
     void forceStop();
     void sendCtrlAltDel();
@@ -110,6 +111,8 @@ private:
     std::string m_bundlePath;
     const HostInfo& m_host;
 
+    bool m_state_disposable = false;
+    bool m_relaunchOnRestart = false;
     VMState m_state = VMState::Stopped;
     bool m_usingKvm = false;
     std::string m_lastError;
@@ -125,6 +128,7 @@ private:
     cutefish::base::LocalSocket m_serialSocket;
     cutefish::base::Timer m_serialRetryTimer;
     int m_serialRetries = 0;
+    bool m_restartAfterStop = false;
 };
 
 class VMManager

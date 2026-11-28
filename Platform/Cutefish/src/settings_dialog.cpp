@@ -461,13 +461,29 @@ void VMSettingsDialog::rebuildTab(int tabIdx)
                     return;
                 const std::string& p = paths.front();
                 bool isIso = p.ends_with(".iso") || p.ends_with(".cdr");
+                if (isIso) {
+                    // Reuse an existing empty CD/DVD slot if present so we don't leave a duplicate empty tray
+                    for (auto& existing : m_draft.drives) {
+                        if (existing.imageType == "CD" && existing.imageName.empty() && existing.externalImagePath.empty()) {
+                            existing.externalImagePath = p;
+                            existing.readOnly = true;
+                            scheduleRebuildTab(3);
+                            return;
+                        }
+                    }
+                }
                 UTMDrive drv;
                 drv.identifier = cutefish::base::Uuid::generate().toString();
                 drv.externalImagePath = p;
                 drv.imageType = isIso ? "CD" : "Disk";
-                drv.interface = isIso ? "IDE" : "VirtIO";
+                drv.interface = isIso
+                    ? ((m_draft.system.architecture == "x86_64" || m_draft.system.architecture == "i386") ? "IDE" : "USB")
+                    : "VirtIO";
                 drv.readOnly = isIso;
-                m_draft.drives.push_back(std::move(drv));
+                if (isIso)
+                    m_draft.drives.insert(m_draft.drives.begin(), std::move(drv));
+                else
+                    m_draft.drives.push_back(std::move(drv));
                 scheduleRebuildTab(3);
             };
             m_chooser->open();

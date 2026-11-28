@@ -239,9 +239,10 @@ void QmpClient::deleteSnapshot(const std::string& name, ResponseCallback cb)
 
 void QmpClient::changeMedia(const std::string& driveId, const std::string& filePath, ResponseCallback cb)
 {
+    std::string qdevId = driveId.rfind("dev-", 0) == 0 ? driveId : ("dev-" + driveId);
     execute("blockdev-change-medium",
             json::Value::object({
-                {"id", driveId},
+                {"id", qdevId},
                 {"filename", filePath},
                 {"format", "raw"},
             }),
@@ -251,15 +252,16 @@ void QmpClient::changeMedia(const std::string& driveId, const std::string& fileP
                         cb(true, resp, {});
                     return;
                 }
-                // Fallback to legacy HMP change for -drive id=driveN
+                // Fallback to BlockBackend id or legacy HMP change
                 humanMonitorCommand("change " + driveId + " \"" + filePath + "\"", std::move(cb));
             });
 }
 
 void QmpClient::ejectMedia(const std::string& driveId, ResponseCallback cb)
 {
+    std::string qdevId = driveId.rfind("dev-", 0) == 0 ? driveId : ("dev-" + driveId);
     execute("eject",
-            json::Value::object({{"id", driveId}, {"force", true}}),
+            json::Value::object({{"id", qdevId}, {"force", true}}),
             [this, driveId, cb = std::move(cb)](bool ok, const json::Value& resp, const std::string&) mutable {
                 if (ok) {
                     if (cb)

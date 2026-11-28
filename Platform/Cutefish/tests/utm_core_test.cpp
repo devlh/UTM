@@ -101,6 +101,11 @@ void testQemuCommandBuilder()
     cfg.system.cpuCount = 4;
     cfg.networks[0].portForwards.push_back({"TCP", "", 8080, "", 80});
 
+    utm::UTMDrive emptyCd;
+    emptyCd.imageType = "CD";
+    emptyCd.interface = "IDE";
+    cfg.drives.push_back(emptyCd);
+
     utm::UTMDrive drv;
     drv.imageName = "root.qcow2";
     drv.imageType = "Disk";
@@ -116,13 +121,34 @@ void testQemuCommandBuilder()
     auto plan = utm::QemuCommandBuilder::build(cfg, rp, host);
     UTM_CHECK(plan.usingKvm == true);
     std::string cmd = plan.fullCommandLine();
+    UTM_CHECK(cmd.find("-nodefaults") != std::string::npos);
     UTM_CHECK(cmd.find("-accel kvm") != std::string::npos);
     UTM_CHECK(cmd.find("-cpu host") != std::string::npos);
     UTM_CHECK(cmd.find("-m 4096") != std::string::npos);
     UTM_CHECK(cmd.find("unix:/tmp/vnc.sock") != std::string::npos);
     UTM_CHECK(cmd.find("unix:/tmp/qmp.sock,server=on,wait=off") != std::string::npos);
     UTM_CHECK(cmd.find("hostfwd=tcp::8080-:80") != std::string::npos);
+    UTM_CHECK(cmd.find("romfile=") != std::string::npos);
     UTM_CHECK(cmd.find("pipewire,id=audio0") != std::string::npos);
+    // Empty CD tray has no bootindex; Disk gets bootindex=0
+    UTM_CHECK(cmd.find("ide-cd,id=dev-drive0,bus=ide.0,drive=drive0 ") != std::string::npos);
+    UTM_CHECK(cmd.find("virtio-blk-pci,id=dev-drive1,drive=drive1,bootindex=0") != std::string::npos);
+
+    // Mounting an ISO (even if appended after Disk, and even with commas in filename)
+    // must give ide-cd bootindex=0 ahead of virtio-blk-pci bootindex=1!
+    cfg.drives.clear();
+    cfg.drives.push_back(drv); // index 0 = Disk
+    utm::UTMDrive mountedCd;
+    mountedCd.imageType = "CD";
+    mountedCd.interface = "IDE";
+    mountedCd.externalImagePath = "/tmp/Fedora,Live.iso";
+    cfg.drives.push_back(mountedCd); // index 1 = Mounted CD ISO
+
+    auto isoPlan = utm::QemuCommandBuilder::build(cfg, rp, host);
+    std::string isoCmd = isoPlan.fullCommandLine();
+    UTM_CHECK(isoCmd.find("file=/tmp/Fedora,,Live.iso,file.locking=off") != std::string::npos);
+    UTM_CHECK(isoCmd.find("ide-cd,id=dev-drive1,bus=ide.0,drive=drive1,bootindex=0") != std::string::npos);
+    UTM_CHECK(isoCmd.find("virtio-blk-pci,id=dev-drive0,drive=drive0,bootindex=1") != std::string::npos);
 
     utm::UTMConfig armCfg = utm::UTMConfig::makeDefault("ARM64 VM", "aarch64", "linux");
     auto armPlan = utm::QemuCommandBuilder::build(armCfg, rp, host);

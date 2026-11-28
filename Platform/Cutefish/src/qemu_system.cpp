@@ -50,6 +50,32 @@ std::string shellQuote(std::string_view arg)
     return out;
 }
 
+std::string escapeQemuDriveValue(std::string_view val)
+{
+    std::string out;
+    out.reserve(val.size() + 4);
+    for (char c : val) {
+        if (c == ',')
+            out += ",,";
+        else
+            out.push_back(c);
+    }
+    return out;
+}
+
+std::string escapeQemuDriveParam(std::string_view p)
+{
+    std::string out;
+    out.reserve(p.size());
+    for (char c : p) {
+        if (c == ',')
+            out += ",,";
+        else
+            out.push_back(c);
+    }
+    return out;
+}
+
 std::vector<std::string> splitCliWords(std::string_view text)
 {
     std::vector<std::string> words;
@@ -317,6 +343,11 @@ QemuLaunchPlan QemuCommandBuilder::build(const UTMConfig& config,
 
     auto& args = plan.arguments;
 
+    // Prevent QEMU default phantom devices (such as duplicate empty IDE CD-ROM on ide.2)
+    if (arch != "ppc" && arch != "m68k" && arch != "sparc" && arch != "sparc64") {
+        args.push_back("-nodefaults");
+    }
+
     // Name & UUID
     args.push_back("-name");
     args.push_back(config.information.name.empty() ? "Virtual Machine" : config.information.name);
@@ -332,8 +363,18 @@ QemuLaunchPlan QemuCommandBuilder::build(const UTMConfig& config,
         plan.warnings.push_back("KVM hardware virtualization unavailable (/dev/kvm); falling back to TCG software emulation.");
     }
 
+    // Prevent QEMU default phantom devices (such as duplicate empty IDE CD-ROM on ide.2)
+    if (arch == "x86_64" || arch == "i386" || arch == "aarch64" || arch == "arm" || arch == "riscv64") {
+        args.push_back("-nodefaults");
+    }
+
     // Machine target
     std::string machineArg = config.system.target.empty() ? "q35" : config.system.target;
+    const bool isPcTarget = (arch == "x86_64" || arch == "i386") &&
+                            (machineArg == "q35" || machineArg.rfind("pc", 0) == 0 ||
+                             machineArg == "isapc" || machineArg == "microvm");
+    const bool isSingleUnitIde = (machineArg == "q35" || machineArg.rfind("pc-q35", 0) == 0 ||
+                                  machineArg == "microvm");
     if (!config.qemu.machinePropertyOverride.empty()) {
         machineArg += "," + config.qemu.machinePropertyOverride;
     } else if (arch == "aarch64" && machineArg.rfind("virt", 0) == 0 && useKvm) {
@@ -341,6 +382,11 @@ QemuLaunchPlan QemuCommandBuilder::build(const UTMConfig& config,
     }
     args.push_back("-machine");
     args.push_back(machineArg);
+
+    if (arch == "x86_64" || arch == "i386") {
+        args.push_back("-boot");
+        args.push_back("menu=on,splash-time=0");
+    }
 
     if (useKvm) {
         args.push_back("-accel");
@@ -427,9 +473,32 @@ QemuLaunchPlan QemuCommandBuilder::build(const UTMConfig& config,
     }
 
     // Storage & Boot Drives
+    // Pre-assign bootindex so any mounted CD/DVD ISO boots FIRST (bootindex=0),
+    // followed by Disk drives, while empty CD/DVD trays get no bootindex so OVMF
+    // never wastes time probing empty optical drives.
+    std::vector<int> bootIndices(config.drives.size(), -1);
+    int nextBootIdx = 0;
+    for (size_t i = 0; i < config.drives.size(); ++i) {
+        const auto& drv = config.drives[i];
+        if (drv.imageType == "CD" && !drv.resolvedPath(paths.bundlePath).empty())
+            bootIndices[i] = nextBootIdx++;
+    }
+    for (size_t i = 0; i < config.drives.size(); ++i) {
+        const auto& drv = config.drives[i];
+        if (drv.imageType == "Disk" && !drv.resolvedPath(paths.bundlePath).empty())
+            bootIndices[i] = nextBootIdx++;
+    }
+
     bool addedVirtioScsi = false;
-    int driveIdx = 0;
-    for (const auto& drv : config.drives) {
+    int ideBusIdx = 0;
+    int scsiIdIdx = 0;
+    const bool isPcTarget = (arch == "x86_64" || arch == "i386") &&
+                            (machineArg.rfind("pc", 0) == 0 && machineArg.rfind("pc-q35", 0) != 0);
+    const bool hasExplicitIdeDevice = (arch == "x86_64" || arch == "i386" ||
+                                       (arch == "ppc" || arch == "ppc64"));
+
+    for (size_t i = 0; i < config.drives.size(); ++i) {
+        const auto& drv = config.drives[i];
         std::string path = drv.resolvedPath(paths.bundlePath);
         if (drv.imageType == "LinuxKernel") {
             if (!path.empty()) {
@@ -464,8 +533,12 @@ QemuLaunchPlan QemuCommandBuilder::build(const UTMConfig& config,
         if (path.empty() && !isCd)
             continue;
 
-        std::string driveId = "drive" + std::to_string(driveIdx);
-        bool isRaw = isCd || path.ends_with(".iso") || path.ends_with(".raw") || path.ends_with(".img");
+        std::string driveId = "drive" + std::to_string(i);
+        std::string devId = "dev-drive" + std::to_string(i);
+        std::string escapedPath = escapeQemuDriveValue(path);
+        int bootIdx = bootIndices[i];
+        std::string bootSuffix = (bootIdx >= 0) ? (",bootindex=" + std::to_string(bootIdx)) : std::string{};
+        bool isRaw = isCd || path.ends_with(".iso") || path.ends_with(".cdr") || path.ends_with(".raw") || path.ends_with(".img");
 
         if (drv.interface == "VirtIO" || drv.interface == "virtio") {
             if (isCd) {
@@ -476,79 +549,122 @@ QemuLaunchPlan QemuCommandBuilder::build(const UTMConfig& config,
                 }
                 std::string spec = "if=none,media=cdrom,id=" + driveId + ",readonly=on";
                 if (!path.empty())
-                    spec += ",file=" + path + ",format=raw";
+                    spec += ",format=raw,file=" + escapedPath + ",file.locking=off";
                 args.push_back("-drive");
                 args.push_back(spec);
                 args.push_back("-device");
-                args.push_back("scsi-cd,bus=scsi0.0,drive=" + driveId + ",bootindex=" + std::to_string(driveIdx));
+                args.push_back("scsi-cd,id=" + devId + ",bus=scsi0.0,scsi-id=" +
+                               std::to_string(scsiIdIdx++) + ",drive=" + driveId + bootSuffix);
             } else {
-                std::string spec = "if=none,id=" + driveId + ",file=" + path;
+                std::string spec = "if=none,media=disk,id=" + driveId + ",file=" + escapedPath;
                 if (!isRaw)
                     spec += ",format=qcow2,discard=unmap,detect-zeroes=unmap";
                 if (drv.readOnly)
-                    spec += ",readonly=on";
+                    spec += ",readonly=on,file.locking=off";
                 args.push_back("-drive");
                 args.push_back(spec);
                 args.push_back("-device");
-                args.push_back("virtio-blk-pci,drive=" + driveId + ",bootindex=" + std::to_string(driveIdx));
+                args.push_back("virtio-blk-pci,id=" + devId + ",drive=" + driveId + bootSuffix);
             }
         } else if (drv.interface == "NVMe" || drv.interface == "nvme") {
-            std::string spec = "if=none,id=" + driveId + ",file=" + path;
+            std::string spec = "if=none,media=disk,id=" + driveId + ",file=" + escapedPath;
             if (!isRaw)
                 spec += ",format=qcow2,discard=unmap";
             if (drv.readOnly)
-                spec += ",readonly=on";
+                spec += ",readonly=on,file.locking=off";
             args.push_back("-drive");
             args.push_back(spec);
             args.push_back("-device");
-            args.push_back("nvme,drive=" + driveId + ",serial=" + driveId + ",bootindex=" + std::to_string(driveIdx));
+            args.push_back("nvme,id=" + devId + ",drive=" + driveId + ",serial=" + driveId + bootSuffix);
         } else if (drv.interface == "SCSI" || drv.interface == "scsi") {
             if (!addedVirtioScsi) {
                 args.push_back("-device");
                 args.push_back("virtio-scsi-pci,id=scsi0");
                 addedVirtioScsi = true;
             }
-            std::string spec = "if=none,id=" + driveId + (isCd ? ",media=cdrom,readonly=on" : "");
-            if (!path.empty())
-                spec += ",file=" + path;
+            std::string spec = "if=none,id=" + driveId + (isCd ? ",media=cdrom,readonly=on" : ",media=disk");
+            if (!path.empty()) {
+                if (isCd)
+                    spec += ",format=raw,file=" + escapedPath + ",file.locking=off";
+                else
+                    spec += ",file=" + escapedPath;
+            }
             args.push_back("-drive");
             args.push_back(spec);
             args.push_back("-device");
-            args.push_back(std::string(isCd ? "scsi-cd" : "scsi-hd") + ",bus=scsi0.0,drive=" + driveId +
-                           ",bootindex=" + std::to_string(driveIdx));
+            args.push_back(std::string(isCd ? "scsi-cd" : "scsi-hd") + ",id=" + devId +
+                           ",bus=scsi0.0,scsi-id=" + std::to_string(scsiIdIdx++) +
+                           ",drive=" + driveId + bootSuffix);
         } else if (drv.interface == "USB" || drv.interface == "usb") {
-            std::string spec = "if=none,id=" + driveId + (isCd ? ",media=cdrom,readonly=on" : "");
-            if (!path.empty())
-                spec += ",file=" + path;
+            std::string spec = "if=none,id=" + driveId + (isCd ? ",media=cdrom,readonly=on" : ",media=disk");
+            if (!path.empty()) {
+                if (isCd)
+                    spec += ",format=raw,file=" + escapedPath + ",file.locking=off";
+                else
+                    spec += ",file=" + escapedPath;
+            }
             args.push_back("-drive");
             args.push_back(spec);
+            std::string usbDev = "usb-storage,id=" + devId + ",drive=" + driveId +
+                                 ",removable=" + (isCd ? "on" : "off");
+            if (config.input.usbBusSupport == "3.0")
+                usbDev += ",bus=usb-bus.0";
+            usbDev += bootSuffix;
             args.push_back("-device");
-            args.push_back("usb-storage,drive=" + driveId + ",removable=" + (isCd ? "on" : "off") +
-                           ",bootindex=" + std::to_string(driveIdx));
+            args.push_back(usbDev);
         } else if (drv.interface == "Floppy" || drv.interface == "floppy") {
             std::string spec = "if=floppy,id=" + driveId;
             if (!path.empty())
-                spec += ",file=" + path;
+                spec += ",file=" + escapedPath;
             if (drv.readOnly)
                 spec += ",readonly=on";
             args.push_back("-drive");
             args.push_back(spec);
-        } else {
-            // IDE / default
-            std::string spec = "if=ide,index=" + std::to_string(driveIdx) + ",id=" + driveId;
+        } else if (hasExplicitIdeDevice) {
+            // Explicit ide-cd / ide-hd device so QEMU + OVMF honor bootindex=0 on IDE/AHCI CD-ROMs
+            // and QMP blockdev-change-medium can address id=dev-driveN!
+            std::string spec = "if=none,id=" + driveId;
             if (isCd) {
                 spec += ",media=cdrom,readonly=on";
                 if (!path.empty())
-                    spec += ",file=" + path;
+                    spec += ",format=raw,file=" + escapedPath + ",file.locking=off";
             } else {
-                spec += ",media=disk,file=" + path;
+                spec += ",media=disk,file=" + escapedPath;
+                if (!isRaw)
+                    spec += ",format=qcow2,discard=unmap";
+                if (drv.readOnly)
+                    spec += ",readonly=on,file.locking=off";
+            }
+            args.push_back("-drive");
+            args.push_back(spec);
+
+            std::string busSpec;
+            if (isPcTarget) {
+                busSpec = "bus=ide." + std::to_string(ideBusIdx / 2) +
+                          ",unit=" + std::to_string(ideBusIdx % 2);
+            } else {
+                busSpec = "bus=ide." + std::to_string(ideBusIdx);
+            }
+            ++ideBusIdx;
+
+            args.push_back("-device");
+            args.push_back(std::string(isCd ? "ide-cd" : "ide-hd") + ",id=" + devId + "," +
+                           busSpec + ",drive=" + driveId + bootSuffix);
+        } else {
+            // Legacy board fallback (e.g. m68k q800)
+            std::string spec = "if=ide,index=" + std::to_string(ideBusIdx++) + ",id=" + driveId;
+            if (isCd) {
+                spec += ",media=cdrom,readonly=on";
+                if (!path.empty())
+                    spec += ",format=raw,file=" + escapedPath + ",file.locking=off";
+            } else {
+                spec += ",media=disk,file=" + escapedPath;
                 if (drv.readOnly)
                     spec += ",readonly=on";
             }
             args.push_back("-drive");
             args.push_back(spec);
         }
-        ++driveIdx;
     }
 
     // Display & VNC over Unix domain socket
@@ -636,6 +752,11 @@ QemuLaunchPlan QemuCommandBuilder::build(const UTMConfig& config,
             nicDev += ",netdev=" + netId;
             if (!net.macAddress.empty())
                 nicDev += ",mac=" + net.macAddress;
+            // Skip sluggish 262 KiB iPXE UEFI option ROM (PXEv4/v6/HTTPv4/v6 boot delays) on PCI NICs
+            if (nicDev.rfind("virtio-net-pci", 0) == 0 || nicDev.rfind("e1000", 0) == 0 ||
+                nicDev.rfind("rtl8139", 0) == 0 || nicDev.rfind("vmxnet3", 0) == 0) {
+                nicDev += ",romfile=";
+            }
             args.push_back("-device");
             args.push_back(nicDev);
         }

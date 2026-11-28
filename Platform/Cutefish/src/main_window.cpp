@@ -1173,6 +1173,15 @@ void MainWindow::openDriveMenu(VMInstance* vm, size_t driveIdx, View* anchor)
         });
     });
     if (!resolved.empty()) {
+        m->addItem(
+            vm->isRunningOrPaused()
+                ? ui_ext::tr("Restart & Boot from ISO", "Reiniciar e iniciar desde ISO")
+                : ui_ext::tr("Boot from ISO", "Iniciar desde ISO"),
+            [this, vm] {
+                vm->restartAndBootIso();
+                openPopoutDisplay(vm);
+            });
+        m->addSeparator();
         m->addItem(ui_ext::tr("Clear", "Expulsar"), [this, vm, driveIdx] {
             vm->ejectIso(driveIdx, [this](bool ok, const std::string&) {
                 if (ok)
@@ -1231,10 +1240,17 @@ void MainWindow::openIsoPickerForDrive(VMInstance* vm, size_t driveIdx)
     });
     m_fileChooser->onAccepted = [this, vm, driveIdx](const std::vector<std::string>& paths, const std::string&) {
         if (!paths.empty()) {
-            vm->mountIso(driveIdx, paths.front(), [this](bool ok, const std::string& err) {
-                m_toast->show(ok ? ui_ext::tr("Mounted ISO image", "Imagen ISO montada")
-                                 : (ui_ext::tr("Mount failed: ", "Error al montar: ") + err),
-                              Toast::Short);
+            vm->mountIso(driveIdx, paths.front(), [this, vm](bool ok, const std::string& err) {
+                if (ok && vm && vm->isRunningOrPaused()) {
+                    m_toast->show(ui_ext::tr("ISO mounted in running VM", "ISO montada en la MV activa"),
+                                  Toast::Long,
+                                  ui_ext::tr("Restart to Boot", "Reiniciar"),
+                                  [vm] { vm->restart(); });
+                } else {
+                    m_toast->show(ok ? ui_ext::tr("Mounted ISO image", "Imagen ISO montada")
+                                     : (ui_ext::tr("Mount failed: ", "Error al montar: ") + err),
+                                  Toast::Short);
+                }
                 refreshRightPane();
             });
         }
