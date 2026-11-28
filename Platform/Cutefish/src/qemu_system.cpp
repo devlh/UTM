@@ -63,19 +63,6 @@ std::string escapeQemuDriveValue(std::string_view val)
     return out;
 }
 
-std::string escapeQemuDriveParam(std::string_view p)
-{
-    std::string out;
-    out.reserve(p.size());
-    for (char c : p) {
-        if (c == ',')
-            out += ",,";
-        else
-            out.push_back(c);
-    }
-    return out;
-}
-
 std::vector<std::string> splitCliWords(std::string_view text)
 {
     std::vector<std::string> words;
@@ -363,18 +350,8 @@ QemuLaunchPlan QemuCommandBuilder::build(const UTMConfig& config,
         plan.warnings.push_back("KVM hardware virtualization unavailable (/dev/kvm); falling back to TCG software emulation.");
     }
 
-    // Prevent QEMU default phantom devices (such as duplicate empty IDE CD-ROM on ide.2)
-    if (arch == "x86_64" || arch == "i386" || arch == "aarch64" || arch == "arm" || arch == "riscv64") {
-        args.push_back("-nodefaults");
-    }
-
     // Machine target
     std::string machineArg = config.system.target.empty() ? "q35" : config.system.target;
-    const bool isPcTarget = (arch == "x86_64" || arch == "i386") &&
-                            (machineArg == "q35" || machineArg.rfind("pc", 0) == 0 ||
-                             machineArg == "isapc" || machineArg == "microvm");
-    const bool isSingleUnitIde = (machineArg == "q35" || machineArg.rfind("pc-q35", 0) == 0 ||
-                                  machineArg == "microvm");
     if (!config.qemu.machinePropertyOverride.empty()) {
         machineArg += "," + config.qemu.machinePropertyOverride;
     } else if (arch == "aarch64" && machineArg.rfind("virt", 0) == 0 && useKvm) {

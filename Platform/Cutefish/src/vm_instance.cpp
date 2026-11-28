@@ -372,6 +372,16 @@ void VMInstance::restart()
     m_qmp.systemReset();
 }
 
+void VMInstance::restartAndBootIso()
+{
+    if (!isRunningOrPaused()) {
+        start(false);
+        return;
+    }
+    m_relaunchOnRestart = true;
+    restart();
+}
+
 void VMInstance::requestPowerDown()
 {
     if (!isRunningOrPaused())
