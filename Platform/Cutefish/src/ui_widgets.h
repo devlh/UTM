@@ -5,6 +5,7 @@
 
 #include "vm_instance.h"
 
+#include "base/timer.h"
 #include "ui/animation.h"
 #include "ui/icon.h"
 #include "ui/image.h"
@@ -888,6 +889,9 @@ private:
 class FullScreenShellView : public cutefish::ui::View
 {
 public:
+    static constexpr int kRevealDwellMs = 200;
+    static constexpr int kRevealSlideMs = 200;
+
     FullScreenShellView(cutefish::ui::Window* window,
                         std::unique_ptr<cutefish::ui::View> headerView,
                         std::unique_ptr<cutefish::ui::View> bodyView,
@@ -916,20 +920,44 @@ public:
             requestLayout();
         };
 
+        m_dwellTimer.setSingleShot(true);
+        m_dwellTimer.setInterval(std::chrono::milliseconds(kRevealDwellMs));
+        m_dwellTimer.onTimeout = [this] {
+            if (!m_fullScreen)
+                return;
+            m_headerBar->setTopInset(m_panelOffset);
+            if (m_win && m_panelOffset > 0) {
+                m_win->setFullScreenBars(static_cast<int>(m_panelOffset + m_headerHeight), false);
+            }
+            animateReveal(1.0, m_pendingSlideMs);
+        };
+
         if (m_win) {
             m_win->setFullScreenBars(static_cast<int>(m_headerHeight), false);
             m_win->setFullScreenRevealHandler([this](int offset, int durationMs) {
                 if (!m_fullScreen)
                     return;
                 m_compositorManaged = true;
+                int slideMs = durationMs > 0 ? durationMs : kRevealSlideMs;
                 if (offset > 0) {
                     m_panelOffset = static_cast<double>(offset);
-                    m_headerBar->setTopInset(m_panelOffset);
-                    m_win->setFullScreenBars(offset + static_cast<int>(m_headerHeight), false);
-                    animateReveal(1.0, durationMs);
-                } else if (!m_holdReveal) {
-                    m_win->setFullScreenBars(static_cast<int>(m_headerHeight), false);
-                    animateReveal(0.0, durationMs);
+                    m_pendingSlideMs = slideMs;
+                    if (m_revealValue > 0.02 || m_animTo > 0.5) {
+                        // Already visible or sliding open: keep open immediately
+                        m_dwellTimer.stop();
+                        m_headerBar->setTopInset(m_panelOffset);
+                        m_win->setFullScreenBars(offset + static_cast<int>(m_headerHeight), false);
+                        animateReveal(1.0, slideMs);
+                    } else if (!m_dwellTimer.isActive()) {
+                        // Require 200ms dwell at top edge (like macOS) to avoid accidental triggers
+                        m_dwellTimer.start();
+                    }
+                } else {
+                    m_dwellTimer.stop();
+                    if (!m_holdReveal) {
+                        m_win->setFullScreenBars(static_cast<int>(m_headerHeight), false);
+                        animateReveal(0.0, slideMs);
+                    }
                 }
             });
         }
@@ -940,10 +968,13 @@ public:
         if (m_fullScreen == fullScreen)
             return;
         m_fullScreen = fullScreen;
+        m_dwellTimer.stop();
         m_anim->stop();
         m_panelOffset = 0;
         m_compositorManaged = false;
         m_revealValue = fullScreen ? 0.0 : 1.0;
+        m_animFrom = m_revealValue;
+        m_animTo = m_revealValue;
         m_headerBar->setTopInset(0);
         m_headerBar->setFloatingGlass(fullScreen);
         if (m_win)
@@ -974,14 +1005,17 @@ public:
     void setHoldReveal(bool hold)
     {
         m_holdReveal = hold;
-        if (m_fullScreen && hold && m_animTo < 0.5)
+        if (m_fullScreen && hold && m_animTo < 0.5) {
+            m_dwellTimer.stop();
             animateReveal(1.0, 120);
+        }
     }
 
-    void setRevealedManual(bool reveal, int durationMs = 180)
+    void setRevealedManual(bool reveal, int durationMs = kRevealSlideMs)
     {
         if (!m_fullScreen)
             return;
+        m_dwellTimer.stop();
         animateReveal(reveal ? 1.0 : 0.0, durationMs);
     }
 
@@ -1014,13 +1048,20 @@ protected:
 
     void hoverMove(const cutefish::ui::PointerEvent& ev) override
     {
+        if (m_fullScreen && m_dwellTimer.isActive() && ev.position.y > 8.0) {
+            // Pointer moved away from the top edge before the 200ms dwell completed
+            m_dwellTimer.stop();
+        }
         if (!m_fullScreen || m_compositorManaged)
             return;
-        // Fallback top-edge reveal when running in headless tests or non-Cutefish Wayland compositors
+        // Fallback top-edge reveal (200ms dwell + 200ms ease-out slide, matching macOS)
         if (ev.position.y <= 3.0 && m_animTo < 0.5) {
-            animateReveal(1.0, 160);
+            m_pendingSlideMs = kRevealSlideMs;
+            if (!m_dwellTimer.isActive())
+                m_dwellTimer.start();
         } else if (!m_holdReveal && ev.position.y > (m_panelOffset + m_headerHeight + 14.0) && m_animTo > 0.5) {
-            animateReveal(0.0, 160);
+            m_dwellTimer.stop();
+            animateReveal(0.0, kRevealSlideMs);
         }
     }
 
@@ -1044,8 +1085,10 @@ private:
     cutefish::ui::View* m_body = nullptr;
     FloatingHeaderContainer* m_headerBar = nullptr;
     std::unique_ptr<cutefish::ui::Animation> m_anim;
+    cutefish::base::Timer m_dwellTimer;
 
     double m_headerHeight = 46;
+    int m_pendingSlideMs = kRevealSlideMs;
     bool m_fullScreen = false;
     bool m_compositorManaged = false;
     bool m_holdReveal = false;
